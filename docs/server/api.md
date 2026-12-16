@@ -1,0 +1,147 @@
+# 코디버스 API와 실시간 통신 명세
+
+## 공통 규칙
+
+- 운영 웹은 HTTPS로 API를 요청하고, Nginx를 통해 `wss://<API 호스트>/ws/harbor`에 연결한다.
+- HTTP 본문과 WebSocket 메시지는 JSON을 사용한다. `playerId`, `questionId`, `answerId`는 문자열이다. `playerId`는 내부 사용자 ID이며 디스코드 ID와 표시 이름은 사용자 식별을 위해 서로 구분한다.
+- 응답 시각은 시간대가 포함된 ISO 8601 형식으로 반환한다. 게시판의 날짜 판정은 한국 시간(`Asia/Seoul`) 및 서버 시계를 기준으로 한다. `questionDate`는 `YYYY-MM-DD` 형식이다.
+
+## 디스코드 로그인과 세션
+
+1. 웹의 로그인 버튼이 브라우저를 API의 `GET /oauth2/authorization/discord`로 이동시킨다. Spring Security는 OAuth2 Authorization Code 흐름으로 `identify`와 `guilds.members.read`를 요청한다.
+2. 디스코드가 호출하는 주소는 `GET /login/oauth2/code/discord`다. Spring이 `state`를 검증하고 인증 코드를 교환한다. `/users/@me`에서 사용자 ID를 확인하고, `/users/@me/guilds/{guildId}/member`에서 운영 설정에 등록된 부트캠프 서버의 멤버 여부를 확인한다. 이 조회는 사용자가 동의한 권한으로 처리한다. [Discord OAuth2 권한](https://docs.discord.com/developers/topics/oauth2#shared-resources-oauth2-scopes) · [Discord 사용자 API](https://docs.discord.com/developers/resources/user#get-current-user-guild-member) · [Spring Security 콜백](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/advanced.html)
+3. 멤버 확인 성공 시 디스코드 사용자 ID로 사용자 정보를 등록하거나 갱신하고, 코디버스 세션을 발급한다. 표시 이름은 서버 닉네임을 우선하며, 비어 있으면 디스코드 표시 이름과 사용자 이름 순으로 사용한다. 서비스 안에서는 표시 이름을 편집할 수 없다.
+4. 콜백이 끝나면 설정된 프론트 입장 화면으로 돌아간다. 웹은 성공(`auth=ok`), 비멤버(`auth=not-member`), 인증이나 조회 실패(`auth=failed`)를 구분한다. 서버는 가입 기록이 없다는 응답과 디스코드 응답 지연·호출 제한·서버 오류를 구분한다. 비멤버에게는 입장 제한을 안내하며, 실패한 경우 로그인 버튼으로 재시도할 수 있다. 성공 여부는 웹의 쿼리 값과 별개로 `GET /api/session`에서 검증한다. OAuth 토큰이나 세션 ID를 리디렉션 주소에 포함하지 않는다.
+
+- 인증된 세션은 Spring 메모리에 두고 최초 발급 시점부터 **최대 8시간** 유지한다. 세션 ID는 API 호스트의 쿠키로 발급한다. `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=28800`을 적용한다. 같은 브라우저에 쿠키가 남아 있으면 브라우저를 닫았다가 다시 열어도 유효한 세션을 사용할 수 있다. [MDN 쿠키 속성](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)
+- 프론트와 API는 같은 기본 도메인 아래의 HTTPS 호스트를 사용한다. 브라우저의 API 요청에는 `credentials: "include"`를 사용하고, API CORS는 운영 프론트 출처의 인증 정보 포함 요청을 허용한다. WebSocket 핸드셰이크도 허용된 프론트 출처와 유효한 세션을 확인한다. [MDN CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS#requests_with_credentials) · [Spring Security WebSocket 인증](https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html#websocket-authentication)
+- `POST`·`PUT`·`PATCH`·`DELETE` 요청에는 `GET /api/csrf`의 `headerName`과 `token`을 사용한다. 로그아웃하거나 세션이 만료되면 Spring에서 인증 상태와 연결된 WebSocket을 종료한다. Spring 재시작으로 메모리 세션을 잃으면 로그인 화면으로 돌아간다. 부트캠프 멤버 여부는 디스코드 로그인마다 다시 확인한다. [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
+
+## HTTP API
+
+OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 유효한 코디버스 세션을 요구한다. 브라우저가 로그인 화면을 다시 열 때 `GET /api/session`의 `401` 응답으로 재로그인 여부를 판단한다.
+
+| 메서드와 경로 | 요청 | 성공 응답 |
+| --- | --- | --- |
+| `GET /api/session` | 없음 | `200`과 `{ playerId, displayName, expiresAt }` |
+| `GET /api/csrf` | 없음 | `200`과 `{ headerName, token }` |
+| `POST /logout` | CSRF 헤더 | `204`와 세션·열린 연결 종료 |
+| `GET /api/harbor/entry` | 없음 | 초기 산책 배포에 사용하는 `200`과 `{ mapId, x, y, direction, equipment }`. 좌표는 기본 부두 시작점이다. |
+| `GET /api/avatar/items` | 없음 | `200`과 `{ items: [{ id, name, slotType }] }` |
+| `PUT /api/avatar/equipment` | `{ hat, faceAccessory, handheld }` | `200`과 저장된 세 슬롯의 값을 담은 동일 형식의 객체 |
+| `GET /api/questions/today` | 없음 | `200`과 `{ question: { id, questionDate, body } }`. 등록된 질문이 없으면 `{ question: null }`. |
+| `GET /api/questions/{questionId}/answers` | 없음 | `200`과 `{ answers: [Answer] }`. 답변이 없으면 빈 배열. |
+| `POST /api/questions/{questionId}/answers` | `{ body }` | `201`과 등록된 `Answer` |
+| `PATCH /api/answers/{answerId}` | `{ body }` | `200`과 수정된 `Answer` |
+| `DELETE /api/answers/{answerId}` | 없음 | `204` |
+
+`Answer`의 필드는 `id`, `questionId`, `authorId`, `displayName`, `body`, `createdAt`이다. `authorId`는 작성자의 내부 사용자 ID다. 웹은 `GET /api/session`의 `playerId`와 비교해 본인 답변의 수정·삭제 버튼을 표시하고, 서버가 실제 권한을 검증한다.
+
+`POST /api/questions/17/answers` 응답 예시.
+
+```json
+{
+  "id": "32",
+  "questionId": "17",
+  "authorId": "42",
+  "displayName": "부두 산책자",
+  "body": "오늘은 방파제에서 잠깐 쉬었어요.",
+  "createdAt": "2026-12-15T03:10:00Z"
+}
+```
+
+### 아바타 코디
+
+- 첫 아이템은 공용 아이템 9개를 Flyway로 등록한다. 항목과 ID는 [ERD의 초기 아이템](erd.md#초기-아이템)을 따른다. `slotType`의 값은 `HAT`, `FACE_ACCESSORY`, `HANDHELD`다. 웹은 각 ID에 해당하는 스프라이트를 연결한다.
+- 웹은 세 슬롯을 모두 보내며, 비운 슬롯에는 `null`을 넣는다. 예를 들어 `{"hat":"hat_sailor","faceAccessory":null,"handheld":null}`로 보낸다. Spring은 아이템 존재 여부와 슬롯을 검증한 뒤 한 트랜잭션에서 저장한다. 실패하면 이전 상태를 유지하고, 저장 성공 후 같은 항구에 변경 이벤트를 전달한다.
+- 초기 입장 응답과 WebSocket 접속자 정보에서도 같은 `equipment` 객체를 사용한다. 저장 기록이 없는 사용자는 세 필드가 모두 `null`이다.
+
+### 오늘의 질문과 답변
+
+- 운영 담당자가 날짜별 질문을 미리 등록한다. 한국 시간 자정에 해당 날짜의 질문이 바뀐다. 지난 질문과 답변은 DB에 보관하며 첫 버전 게시판 API는 오늘 질문과 답변을 제공한다.
+- 사용자는 질문당 답변 하나를 등록할 수 있다. 오늘 질문에 남긴 자기 답변만 수정하거나 삭제할 수 있다. 등록·수정·삭제 시 서버에서 질문 날짜와 소유자를 검증한다.
+- 작성 중 날짜가 바뀌어 이전 질문을 대상으로 요청하면 `409 QUESTION_CHANGED`를 반환한다. 웹은 작성 내용을 유지하고 오늘 질문을 다시 불러올 수 있게 안내한다.
+
+### HTTP 오류
+
+오류 응답은 `{ "code": "QUESTION_CHANGED", "message": "오늘의 질문이 바뀌었어요." }`와 같은 형식이다. 웹은 `code`에 따라 안내와 재시도 동작을 선택한다.
+
+| 상태와 코드 | 발생 조건 |
+| --- | --- |
+| `400 INVALID_REQUEST` | 요청 필드가 누락되거나 형식이 잘못됨, 본문이 비어 있음 |
+| `400 INVALID_EQUIPMENT` | 아이템 ID가 없거나 해당 슬롯에 넣을 수 없음 |
+| `401 SESSION_REQUIRED` | 유효한 코디버스 세션이 없음 |
+| `403 FORBIDDEN` | 다른 사용자의 답변을 수정·삭제하려 함 |
+| `403 CSRF_INVALID` | 상태 변경 요청의 CSRF 헤더가 누락되거나 유효하지 않음 |
+| `404 NOT_FOUND` | 질문 또는 답변 ID가 존재하지 않음 |
+| `409 QUESTION_CHANGED` | 오늘 날짜가 아닌 질문 또는 해당 질문의 답변을 대상으로 요청함 |
+| `409 ANSWER_ALREADY_EXISTS` | 같은 사용자가 같은 질문에 이미 답변을 등록함 |
+| `500 INTERNAL_ERROR` | 서버 또는 저장소 처리 실패 |
+
+## WebSocket 연결과 입장
+
+- 실시간 배포에서는 세션 확인 후 `/ws/harbor`에 연결한다. Spring은 부두의 빈 시작 칸부터 배정하고, 모든 시작 칸을 사용 중이면 기존 칸을 공유한다. 첫 메시지로 `HARBOR_SNAPSHOT`을 보낸다. 웹은 이 메시지와 필요한 에셋을 받은 뒤 시작 좌표를 중심으로 화면을 확대하고 조작을 활성화한다. 초기 연결에 실패하면 입장 화면에서 재시도를 안내한다.
+- 정상 퇴장은 `LEAVE` 또는 로그아웃으로 처리하고 다른 접속자에게 즉시 알린다. 비정상 연결 종료는 서버가 감지한 시점부터 **5초** 동안 마지막 위치에 아바타를 남긴다. 같은 세션이 그 안에 돌아오면 그 위치에서 이어가고, 유예가 끝나면 퇴장 이벤트를 보낸다. 그 뒤에 접속하면 부두에서 분산 입장한다.
+- 계정당 활성 아바타는 하나다. 새 연결이 들어오면 활성 연결을 이어받아 위치와 코디를 유지하고, 이전 연결에 `SESSION_REPLACED`를 보낸 뒤 닫는다. 이전 연결은 자동 재접속을 멈춘다. 다른 접속자에게 퇴장·입장 이벤트를 다시 보내지 않는다.
+- 세션 만료 시 열린 연결에 `SESSION_EXPIRED`를 보내고 종료한다. 웹은 이 경우 재접속 대신 로그인 화면으로 이동한다.
+
+### 메시지 형식
+
+모든 메시지는 `{ "type": "이벤트명", "payload": {} }` 형식이다. 웹에서 보낸 메시지의 발신자는 Spring이 연결된 세션과 현재 활성 연결 정보로 식별한다.
+
+`Player`는 `{ playerId, displayName, x, y, direction, moving, equipment }`를 가진다. `x`와 `y`는 맵 왼쪽 위가 원점인 아바타 발 중앙의 픽셀 좌표다. `direction`은 `UP`, `DOWN`, `LEFT`, `RIGHT` 중 하나이고 `moving`은 이동 여부를 나타내는 불리언이다.
+
+`HARBOR_SNAPSHOT` 예시.
+
+```json
+{
+  "type": "HARBOR_SNAPSHOT",
+  "payload": {
+    "mapId": "harbor",
+    "self": {
+      "playerId": "42",
+      "displayName": "부두 산책자",
+      "x": 120,
+      "y": 256,
+      "direction": "UP",
+      "moving": false,
+      "equipment": { "hat": "hat_sailor", "faceAccessory": null, "handheld": null }
+    },
+    "players": []
+  }
+}
+```
+
+**웹 → Spring**
+
+| 이벤트 | `payload` | 처리 |
+| --- | --- | --- |
+| `MOVE` | `{ x, y, direction, moving, seq }` | 이동 중 100ms마다 전송한다. 정지할 때 최종 좌표를 즉시 보낸다. `seq`는 한 연결 안에서 순서대로 증가한다. |
+| `WAVE` | `{}` | 손인사 요청 |
+| `CHAT_SEND` | `{ channel, body, requestId }` | `channel`은 `BUBBLE` 또는 `GLOBAL`이다. `requestId`는 웹에서 전송 결과와 입력 내용을 연결하는 문자열이다. |
+| `LEAVE` | `{}` | 항구에서 명시적으로 나감. 이후 로그인 세션은 재입장에 사용할 수 있다. |
+
+**Spring → 웹**
+
+| 이벤트 | `payload` | 수신 대상과 처리 |
+| --- | --- | --- |
+| `HARBOR_SNAPSHOT` | `{ mapId, self: Player, players: Player[] }` | 연결한 사용자에게만 보낸다. `players`에는 자신을 제외한 현재 아바타가 있다. |
+| `PLAYER_JOINED` | `{ player: Player }` | 같은 항구의 다른 접속자에게 보낸다. |
+| `PLAYER_MOVED` | `{ playerId, x, y, direction, moving }` | 같은 항구의 다른 접속자에게 보낸다. 웹은 좌표 사이를 보간해 그린다. |
+| `PLAYER_LEFT` | `{ playerId }` | 같은 항구의 다른 접속자에게 보내고 해당 아바타를 제거한다. |
+| `POSITION_CORRECTED` | `{ x, y, direction, moving, seq }` | 거부된 이동의 발신자에게 마지막 허용 상태를 보낸다. |
+| `SESSION_REPLACED` | `{}` | 이전 연결에만 보내고, ‘다른 창에서 접속했어요’를 보여준다. |
+| `SESSION_EXPIRED` | `{}` | 만료된 연결에 보내고 재로그인을 안내한다. |
+| `WAVE` | `{ playerId }` | 발신자와 주변 128픽셀 이내의 접속자에게 보낸다. |
+| `CHAT_MESSAGE` | `{ playerId, displayName, channel, body, sentAt, requestId? }` | 발신자와 채널에 해당하는 수신자에게 보낸다. `requestId`는 발신자에게만 돌려준다. |
+| `EQUIPMENT_CHANGED` | `{ playerId, equipment }` | HTTP 저장 성공 후 같은 항구의 접속자들에게 보낸다. |
+| `ERROR` | `{ code, message, requestId?, retryAfterMs? }` | 해당 요청을 보낸 사용자에게 오류를 알린다. 채팅 전송 오류에는 원래 `requestId`를 돌려준다. |
+
+### 이동과 교류 규칙
+
+- 웹은 로컬 이동을 즉시 표시한다. Spring은 이동 속도와 바다·건물·가구의 충돌을 검증하고 허용한 좌표만 공유한다. 아바타끼리는 통과할 수 있다. 같은 연결의 오래된 `seq`는 처리하지 않는다.
+- 손인사와 말풍선은 전송 시점에 서버가 인정한 좌표를 기준으로 발신자와 주변 **8타일(128픽셀) 이내**에게 전달한다. 전체 채팅은 같은 항구의 모든 접속자에게 전달한다. 말풍선과 전체 채팅은 별도 모드다.
+- Spring은 채팅 두 모드를 합산해 사용자당 최근 **10초에 최대 5개**, 전송 사이 **최소 1초**를 적용한다. 한도에 걸리면 발신자에게만 `ERROR`의 `CHAT_RATE_LIMITED`를 보내며, 웹은 입력값을 유지한다. JSON이나 필드가 잘못되면 `INVALID_MESSAGE`를 반환한다.
+- 말풍선은 5초간 표시하고, 새 말풍선이 오면 같은 아바타의 기존 말풍선을 교체한다. 전체 채팅은 웹이 현재 접속 중 받은 최근 50개를 표시한다. 첫 버전의 채팅 기록은 화면에서만 유지하고, 재접속 후에는 새로 받은 메시지부터 표시한다.
+
+[시스템 구조](../architecture.md) · [ERD](erd.md) · [작업 분해 구조](../wbs.md) · [배포 계획](../deployment.md)

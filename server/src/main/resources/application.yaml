@@ -1,0 +1,58 @@
+spring:
+  application:
+    name: codyverse-server
+
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  security:
+    oauth2:
+      client:
+        registration:
+          discord:
+            client-id: ${DISCORD_CLIENT_ID}
+            client-secret: ${DISCORD_CLIENT_SECRET}
+            authorization-grant-type: authorization_code
+            redirect-uri: "${app.api-base-url}/login/oauth2/code/discord"
+            scope:
+              - identify
+              - guilds.members.read
+            client-name: Discord
+        provider:
+          discord:
+            authorization-uri: https://discord.com/oauth2/authorize
+            token-uri: https://discord.com/api/oauth2/token
+            user-info-uri: https://discord.com/api/v10/users/@me
+            user-name-attribute: id
+
+server:
+  servlet:
+    session:
+      timeout: 8h
+      tracking-modes: cookie
+      cookie:
+        path: /
+        http-only: true
+        same-site: lax
+        secure: true
+        max-age: 8h
+
+app:
+  discord:
+    guild-id: ${DISCORD_GUILD_ID}
+
+# 로컬 프로필에서만 API 문서 공개를 허용한다.
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

@@ -1,0 +1,25 @@
+# 운영 프로필이 함께 지정되면 로컬 전용 설정을 적용하지 않는다.
+spring:
+  config:
+    activate:
+      on-profile: "!prod"
+
+app:
+  api-base-url: ${API_BASE_URL:http://localhost:8080}
+  web-origin: ${WEB_ORIGIN:http://localhost:5173}
+
+server:
+  servlet:
+    session:
+      cookie:
+        secure: false
+
+logging:
+  level:
+    com.codyverse.server: DEBUG
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

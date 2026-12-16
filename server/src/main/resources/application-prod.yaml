@@ -1,0 +1,7 @@
+app:
+  api-base-url: ${API_BASE_URL}
+  web-origin: ${WEB_ORIGIN}
+
+logging:
+  level:
+    com.codyverse.server: INFO
