@@ -1,6 +1,6 @@
 spring:
   application:
-    name: codyverse-server
+    name: server
 
   datasource:
     url: ${DB_URL}

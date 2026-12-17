@@ -8,6 +8,10 @@ group = 'com.codyverse'
 version = '0.0.1-SNAPSHOT'
 description = 'codyverse-server'
 
+base {
+    archivesName = 'codyverse-server'
+}
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(25)

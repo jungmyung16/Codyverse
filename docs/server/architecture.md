@@ -1,6 +1,6 @@
 # 서버 설계
 
-`server/`의 Gradle 프로젝트 이름은 `codyverse-server`다. Java 25와 Spring Boot를 사용하며, 한 애플리케이션에서 HTTP와 WebSocket을 처리한다. 기능을 구현할 때 시작 클래스가 있는 `com.codyverse.server` 아래에 도메인별 패키지를 추가한다.
+`server/`의 Gradle 프로젝트 이름은 `server`다. 서버 JAR 파일 이름에는 `codyverse-server` 접두사를 사용한다. Java 25와 Spring Boot를 사용하며, 한 애플리케이션에서 HTTP와 WebSocket을 처리한다. 기능을 구현할 때 시작 클래스가 있는 `com.codyverse.server` 아래에 도메인별 패키지를 추가한다.
 
 ## 실행 환경 설정
 
