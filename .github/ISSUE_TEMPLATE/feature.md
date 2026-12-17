@@ -1,12 +1,15 @@
 ---
 name: 기능 개발
 about: 사용자가 새로 할 수 있는 행동과 완료 기준을 정합니다.
-title: "[기능] "
+title: "[client / server] feat: "
 ---
 
-<!-- 제목 예시
-[기능] 항구 전체 채팅 입력창 추가
-[기능] 아바타 코디 저장 및 재접속 시 복원
+<!-- 작업 영역은 client와 server 중 하나를 고르고, 접두사는 작업 유형에 맞춰 선택해 주세요.
+feat는 기능 추가, refactor는 동작을 유지하는 구조 개선, chore는 의존성이나 개발 설정 정리에 사용합니다.
+
+[client] feat: 항구 전체 채팅 입력창 추가
+[server] refactor: 아바타 코디 저장 로직 정리
+[client] chore: Vite 개발 환경 구성
 -->
 
 ## 목표
