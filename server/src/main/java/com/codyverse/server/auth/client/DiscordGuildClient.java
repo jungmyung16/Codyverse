@@ -8,12 +8,15 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Component
 public class DiscordGuildClient {
@@ -47,12 +50,20 @@ public class DiscordGuildClient {
                     .header("Accept", "application/json")
                     .GET()
                     .build();
-            HttpResponse<byte[]> response = client.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            // Java 25의 요청 제한은 헤더 수신까지만 적용되므로 본문 완료까지 별도로 제한한다.
+            var pending = client.sendAsync(request, HttpResponse.BodyHandlers.ofByteArray());
+            HttpResponse<byte[]> response;
+            try {
+                response = pending.get(REQUEST_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
+            } catch (TimeoutException | InterruptedException e) {
+                pending.cancel(true);
+                throw e;
+            }
             return parseResponse(response.statusCode(), response.body());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw DiscordAuthenticationException.lookupFailed();
-        } catch (IOException | JacksonException | IllegalArgumentException e) {
+        } catch (ExecutionException | CancellationException | TimeoutException | JacksonException | IllegalArgumentException e) {
             // 헤더나 응답 본문이 포함될 수 있는 원본 예외는 인증 오류에 전달하지 않는다.
             throw DiscordAuthenticationException.lookupFailed();
         }

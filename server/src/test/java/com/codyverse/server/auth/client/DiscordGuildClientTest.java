@@ -13,6 +13,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -40,8 +41,8 @@ class DiscordGuildClientTest {
             HttpRequest request = call.getArgument(0);
             assertThat(request.uri().toString()).isEqualTo("https://discord.com/api/v10/users/@me/guilds/123/member");
             assertThat(request.headers().firstValue("Authorization")).contains("Bearer test-token");
-            return response;
-        }).when(http).send(any(HttpRequest.class), any());
+            return CompletableFuture.completedFuture(response);
+        }).when(http).sendAsync(any(HttpRequest.class), any());
     }
 
     @Test
@@ -80,7 +81,8 @@ class DiscordGuildClientTest {
 
     @Test
     void hidesTransportDetailsOnTimeout() throws Exception {
-        when(http.send(any(HttpRequest.class), any())).thenThrow(new HttpTimeoutException("test-token"));
+        when(http.sendAsync(any(HttpRequest.class), any()))
+                .thenReturn(CompletableFuture.failedFuture(new HttpTimeoutException("test-token")));
         DiscordAuthenticationException error = failure();
         assertThat(error.isNotMember()).isFalse();
         assertThat(error).hasNoCause().hasMessageNotContaining("test-token");
