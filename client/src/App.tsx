@@ -1,3 +1,4 @@
+import { getLoginUrl } from './api/auth'
 import EntryPage from './pages/EntryPage'
 
 function isMobileDevice() {
@@ -14,7 +15,7 @@ function App() {
   }
 
   function handleLogin() {
-    window.location.assign('/oauth2/authorization/discord')
+    window.location.assign(getLoginUrl())
   }
 
   return <EntryPage status="signed-out" onLogin={handleLogin} />

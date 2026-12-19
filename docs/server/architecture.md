@@ -14,7 +14,7 @@
 | 애플리케이션 로그 | `DEBUG` | `INFO` |
 | springdoc 도입 시 API 문서와 Swagger UI | 켜짐 | 꺼짐 |
 
-1. [환경 변수 예시](../../server/.env.example)를 참고해 IntelliJ 실행 구성의 환경 변수 또는 서버 프로세스의 실행 환경에 값을 넣는다. 로컬에서 `.env`를 사용한다면 실행 도구에서 해당 파일을 불러오도록 지정한다. 실제 비밀값은 환경 변수로만 전달한다.
+1. [루트 환경 변수 예시](../../.env.example)의 서버 영역을 참고해 IntelliJ 실행 구성의 환경 변수 또는 서버 프로세스의 실행 환경에 값을 넣는다. 로컬에서 루트 `.env`를 사용한다면 실행 도구에서 해당 파일을 불러오도록 지정한다. 실제 비밀값은 환경 변수로만 전달한다.
 2. `DB_URL`에는 PostgreSQL JDBC 주소를, `DB_USERNAME`과 `DB_PASSWORD`에는 접속 정보를 지정한다. Flyway가 스키마를 관리하고 JPA가 매핑을 검증한다.
 3. Discord 앱의 `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`과 부트캠프 서버의 `DISCORD_GUILD_ID`를 지정한다. API 기본 주소와 웹 출처는 끝에 슬래시를 붙이지 않는다. Discord 개발자 포털에 API 기본 주소 뒤에 `/login/oauth2/code/discord`를 붙인 콜백을 등록한다. 로컬 기본값은 `http://localhost:8080/login/oauth2/code/discord`다.
 
