@@ -1,7 +1,7 @@
 import '../styles/entry.css'
 
 type EntryPageProps =
-  | { status: 'checking' | 'redirecting' }
+  | { status: 'checking' | 'redirecting' | 'mobile' }
   | {
       status: 'signed-out' | 'not-member' | 'auth-failed' | 'expired'
       onLogin: () => void
@@ -37,6 +37,10 @@ const entryMessages: Record<EntryPageProps['status'], { title: string; descripti
     title: '로그인 시간 만료',
     description: '로그인 시간이 만료되었어요. 다시 로그인해 주세요.',
   },
+  mobile: {
+    title: 'PC에서 만나요!',
+    description: '코디버스는 현재 PC 브라우저에서 이용할 수 있어요. PC에서 다시 접속해 주세요.',
+  },
 }
 
 export default function EntryPage(props: EntryPageProps) {
@@ -44,7 +48,7 @@ export default function EntryPage(props: EntryPageProps) {
   const isWaiting = props.status === 'checking' || props.status === 'redirecting'
 
   return (
-    <main className="entry-page">
+    <main className={props.status === 'mobile' ? 'entry-page entry-page--mobile' : 'entry-page'}>
       <div className="entry-content">
         <h1 className="entry-brand">
           <img

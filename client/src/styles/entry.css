@@ -21,6 +21,15 @@
   max-width: 100%;
 }
 
+.entry-page--mobile {
+  justify-content: center;
+  background-position: center;
+}
+
+.entry-page--mobile .entry-message {
+  min-height: 0;
+}
+
 .entry-brand img {
   display: block;
   width: 100%;
