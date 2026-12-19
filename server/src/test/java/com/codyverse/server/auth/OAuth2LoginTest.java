@@ -56,7 +56,7 @@ class OAuth2LoginTest {
     @Test
     void anonymousRequestCannotReadProtectedResource() throws Exception {
         int code = mvc.perform(get("/api/session")).andReturn().getResponse().getStatus();
-        assertThat(code).isIn(302, 401, 403);
+        assertThat(code).isEqualTo(401);
     }
 
     @Test
