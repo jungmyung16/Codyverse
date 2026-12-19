@@ -2,6 +2,8 @@ package com.codyverse.server.auth;
 
 import com.codyverse.server.auth.handler.OAuth2SuccessHandler;
 import com.codyverse.server.auth.principal.CodyversePrincipal;
+import com.codyverse.server.auth.session.LoginSessions;
+import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +62,27 @@ class SessionApiTest {
         header = csrf.get("headerName").asString();
         token = csrf.get("token").asString();
         assertThat(token).isNotBlank();
+    }
+
+    @Test
+    void activityValidatedBeforeReloginCannotRenewNewLogin(
+            @Autowired WebApplicationContext context, @Autowired FilterChainProxy security,
+            @Autowired LoginSessions sessions) throws Exception {
+        // 탭 A가 인증과 CSRF 검증을 마친 직후 탭 B에서 같은 세션으로 다시 로그인한다.
+        Filter relogin = (request, response, chain) -> {
+            when(clock.instant()).thenReturn(START.plusSeconds(60));
+            sessions.start(session);
+            when(clock.instant()).thenReturn(START.plusSeconds(120));
+            chain.doFilter(request, response);
+        };
+        var delayed = MockMvcBuilders.webAppContextSetup(context).addFilters(security, relogin).build();
+        delayed.perform(post(ACTIVITY).session(session).header(header, token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_REQUIRED"))
+                .andExpect(cookie().doesNotExist("JSESSIONID"));
+        mvc.perform(get("/api/session").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.expiresAt").value("2026-12-01T08:01:00Z"));
     }
 
     @Test

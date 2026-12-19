@@ -41,6 +41,20 @@ class LoginSessionsTest {
         return request;
     }
 
+    @Test
+    void activityWithoutVerifiedLoginCannotRenewSession() {
+        when(clock.instant()).thenReturn(start);
+        sessions.start(session);
+        var request = new MockHttpServletRequest();
+        request.setSession(session);
+        var response = new MockHttpServletResponse();
+        when(clock.instant()).thenReturn(start.plusSeconds(60));
+        var failure = assertThrows(BusinessException.class, () -> sessions.recordActivity(request, response));
+        assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.SESSION_REQUIRED);
+        assertThat(response.getCookies()).isEmpty();
+        assertThat(sessions.expiresAt(session)).isEqualTo(start.plus(8, ChronoUnit.HOURS));
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void staleActivityCannotRenewAfterLogoutOrNewLogin(boolean loginAgain) throws Exception {
