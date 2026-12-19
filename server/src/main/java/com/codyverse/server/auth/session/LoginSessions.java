@@ -3,6 +3,7 @@ package com.codyverse.server.auth.session;
 import com.codyverse.server.global.exception.BusinessException;
 import com.codyverse.server.global.exception.ErrorCode;
 import jakarta.servlet.http.Cookie;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionBindingEvent;
@@ -20,6 +21,7 @@ import java.util.concurrent.ScheduledFuture;
 public class LoginSessions {
 
     private static final String KEY = LoginSessions.class.getName();
+    private static final String VERIFIED_LOGIN = KEY + ".verifiedLogin";
     private static final Duration IDLE = Duration.ofHours(8);
     private static final Duration MAX_LIFETIME = Duration.ofHours(24);
 
@@ -44,17 +46,26 @@ public class LoginSessions {
     }
 
     public Instant expiresAt(HttpSession session) {
-        return check(session, null);
+        return check(session, current(session), null);
     }
 
-    public Instant recordActivity(HttpSession session, HttpServletResponse response) {
-        return check(session, response);
+    public void verifyRequest(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        Lifetime login = current(session);
+        check(session, login, null);
+        request.setAttribute(VERIFIED_LOGIN, login);
+    }
+
+    public Instant recordActivity(HttpServletRequest request, HttpServletResponse response) {
+        if (!(request.getAttribute(VERIFIED_LOGIN) instanceof Lifetime login)) {
+            throw new BusinessException(ErrorCode.SESSION_REQUIRED);
+        }
+        return check(request.getSession(false), login, response);
     }
 
     // 이전 로그인에서 대기하던 요청은 교체된 세션 정보를 갱신할 수 없다.
-    private Instant check(HttpSession session, HttpServletResponse renewal) {
-        Lifetime lifetime = current(session);
-        if (lifetime == null) {
+    private Instant check(HttpSession session, Lifetime lifetime, HttpServletResponse renewal) {
+        if (session == null || lifetime == null) {
             throw new BusinessException(ErrorCode.SESSION_REQUIRED);
         }
         synchronized (session) {

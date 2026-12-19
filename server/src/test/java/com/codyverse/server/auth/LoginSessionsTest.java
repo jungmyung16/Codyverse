@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.scheduling.TaskScheduler;
@@ -33,6 +34,13 @@ class LoginSessionsTest {
     private final MockHttpSession session = new MockHttpSession();
     private final Instant start = Instant.parse("2026-12-01T00:00:00Z");
 
+    private MockHttpServletRequest verifiedRequest(MockHttpSession source) {
+        var request = new MockHttpServletRequest();
+        request.setSession(source);
+        sessions.verifyRequest(request);
+        return request;
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void staleActivityCannotRenewAfterLogoutOrNewLogin(boolean loginAgain) throws Exception {
@@ -51,7 +59,7 @@ class LoginSessionsTest {
 
         try (var executor = Executors.newSingleThreadExecutor()) {
             var pending = executor.submit(() -> assertThrows(BusinessException.class,
-                    () -> sessions.recordActivity(shared, response)));
+                    () -> sessions.recordActivity(verifiedRequest(shared), response)));
             try {
                 assertThat(read.await(5, TimeUnit.SECONDS)).isTrue();
                 if (loginAgain) {
@@ -77,7 +85,7 @@ class LoginSessionsTest {
         when(clock.instant()).thenReturn(start.plusSeconds(3600));
         var response = mock(MockHttpServletResponse.class);
         doThrow(new IllegalStateException("committed")).when(response).addCookie(any());
-        assertThatThrownBy(() -> sessions.recordActivity(session, response))
+        assertThatThrownBy(() -> sessions.recordActivity(verifiedRequest(session), response))
                 .isInstanceOf(IllegalStateException.class).hasMessage("committed");
         assertThat(sessions.expiresAt(session)).isEqualTo(start.plus(8, ChronoUnit.HOURS));
     }
@@ -91,7 +99,7 @@ class LoginSessionsTest {
 
         when(clock.instant()).thenReturn(start.plusSeconds(3600));
         var response = new MockHttpServletResponse();
-        sessions.recordActivity(session, response);
+        sessions.recordActivity(verifiedRequest(session), response);
         assertThat(response.getCookie("JSESSIONID").getSecure()).isFalse();
 
         when(clock.instant()).thenReturn(start.plus(8, ChronoUnit.HOURS));

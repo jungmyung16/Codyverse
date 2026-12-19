@@ -109,7 +109,7 @@ public class SecurityConfig {
             String path = http.getRequestURI().substring(http.getContextPath().length());
             if (!path.equals("/oauth2/authorization/discord") && !path.equals("/login/oauth2/code/discord")) {
                 try {
-                    sessions.expiresAt(http.getSession(false));
+                    sessions.verifyRequest(http);
                 } catch (BusinessException ex) {
                     writeError((HttpServletResponse) response, json, ex.getErrorCode());
                     return;

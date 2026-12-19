@@ -27,7 +27,7 @@ public class SessionController {
 
     @PostMapping("/api/session/activity")
     Expiration activity(HttpServletRequest request, HttpServletResponse response) {
-        return new Expiration(sessions.recordActivity(request.getSession(false), response));
+        return new Expiration(sessions.recordActivity(request, response));
     }
 
     @GetMapping("/api/csrf")
