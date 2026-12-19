@@ -4,6 +4,7 @@ import com.codyverse.server.auth.principal.CodyversePrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -29,6 +30,12 @@ public class SessionController {
         return new Expiration(sessions.recordActivity(request.getSession(false), response));
     }
 
+    @GetMapping("/api/csrf")
+    CsrfInfo csrf(CsrfToken token) {
+        return new CsrfInfo(token.getHeaderName(), token.getToken());
+    }
+
     record SessionInfo(String playerId, String displayName, Instant expiresAt) {}
     record Expiration(Instant expiresAt) {}
+    record CsrfInfo(String headerName, String token) {}
 }
