@@ -9,13 +9,14 @@
 ## 디스코드 로그인과 세션
 
 1. 웹의 로그인 버튼이 브라우저를 API의 `GET /oauth2/authorization/discord`로 이동시킨다. Spring Security는 OAuth2 Authorization Code 흐름으로 `identify`와 `guilds.members.read`를 요청한다.
-2. 디스코드가 호출하는 주소는 `GET /login/oauth2/code/discord`다. Spring이 `state`를 검증하고 인증 코드를 교환한다. `/users/@me`에서 사용자 ID를 확인하고, `/users/@me/guilds/{guildId}/member`에서 운영 설정에 등록된 부트캠프 서버의 멤버 여부를 확인한다. 이 조회는 사용자가 동의한 권한으로 처리한다. [Discord OAuth2 권한](https://docs.discord.com/developers/topics/oauth2#shared-resources-oauth2-scopes) · [Discord 사용자 API](https://docs.discord.com/developers/resources/user#get-current-user-guild-member) · [Spring Security 콜백](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/advanced.html)
+2. 디스코드가 호출하는 주소는 `GET /login/oauth2/code/discord`다. Spring이 `state`를 검증하고 인증 코드를 교환한다. `/users/@me`에서 사용자 ID를 확인하고, `/users/@me/guilds/{guildId}/member`에서 운영 설정에 등록된 코디세이 디스코드 서버의 멤버 여부를 확인한다. 이 조회는 사용자가 동의한 권한으로 처리한다. [Discord OAuth2 권한](https://docs.discord.com/developers/topics/oauth2#shared-resources-oauth2-scopes) · [Discord 사용자 API](https://docs.discord.com/developers/resources/user#get-current-user-guild-member) · [Spring Security 콜백](https://docs.spring.io/spring-security/reference/servlet/oauth2/login/advanced.html)
 3. 멤버 확인 성공 시 디스코드 사용자 ID로 사용자 정보를 등록하거나 갱신하고, 코디버스 세션을 발급한다. 표시 이름은 서버 닉네임을 우선하며, 비어 있으면 디스코드 표시 이름과 사용자 이름 순으로 사용한다. 서비스 안에서는 표시 이름을 편집할 수 없다.
 4. 콜백이 끝나면 설정된 프론트 입장 화면으로 돌아간다. 웹은 성공(`auth=ok`), 비멤버(`auth=not-member`), 인증이나 조회 실패(`auth=failed`)를 구분한다. 서버는 가입 기록이 없다는 응답과 디스코드 응답 지연·호출 제한·서버 오류를 구분한다. 비멤버에게는 입장 제한을 안내하며, 실패한 경우 로그인 버튼으로 재시도할 수 있다. 성공 여부는 웹의 쿼리 값과 별개로 `GET /api/session`에서 검증한다. OAuth 토큰이나 세션 ID를 리디렉션 주소에 포함하지 않는다.
 
-- 인증된 세션은 Spring 메모리에 두고 최초 발급 시점부터 **최대 8시간** 유지한다. 세션 ID는 API 호스트의 쿠키로 발급한다. `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age=28800`을 적용한다. 같은 브라우저에 쿠키가 남아 있으면 브라우저를 닫았다가 다시 열어도 유효한 세션을 사용할 수 있다. [MDN 쿠키 속성](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)
+- 인증된 세션은 Spring 메모리에 둔다. 로그인 성공 시 활동을 시작하고 **마지막 활동 후 8시간 또는 로그인 후 24시간 중 이른 시점**에 만료한다. `expiresAt`은 이 시각을 ISO 8601로 나타낸 값이다. 만료된 세션은 갱신할 수 없다. 세션 ID는 API 호스트의 쿠키로 발급한다. `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`, `Max-Age`는 만료까지 남은 초(최대 28800)로 설정한다. 같은 브라우저에 쿠키가 남아 있으면 브라우저를 닫았다가 다시 열어도 유효한 세션을 사용할 수 있다. [MDN 쿠키 속성](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie)
 - 프론트와 API는 같은 기본 도메인 아래의 HTTPS 호스트를 사용한다. 브라우저의 API 요청에는 `credentials: "include"`를 사용하고, API CORS는 운영 프론트 출처의 인증 정보 포함 요청을 허용한다. WebSocket 핸드셰이크도 허용된 프론트 출처와 유효한 세션을 확인한다. [MDN CORS](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS#requests_with_credentials) · [Spring Security WebSocket 인증](https://docs.spring.io/spring-security/reference/servlet/integrations/websocket.html#websocket-authentication)
-- `POST`·`PUT`·`PATCH`·`DELETE` 요청에는 `GET /api/csrf`의 `headerName`과 `token`을 사용한다. 로그아웃하거나 세션이 만료되면 Spring에서 인증 상태와 연결된 WebSocket을 종료한다. Spring 재시작으로 메모리 세션을 잃으면 로그인 화면으로 돌아간다. 부트캠프 멤버 여부는 디스코드 로그인마다 다시 확인한다. [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
+- `POST`·`PUT`·`PATCH`·`DELETE` 요청에는 `GET /api/csrf`의 `headerName`과 `token`을 사용한다. 로그아웃하거나 세션이 만료되면 Spring에서 인증 상태와 연결된 WebSocket을 종료한다. Spring 재시작으로 메모리 세션을 잃으면 로그인 화면으로 돌아간다. 코디세이 디스코드 서버 멤버 여부는 디스코드 로그인마다 다시 확인한다. [Spring Security CSRF](https://docs.spring.io/spring-security/reference/servlet/exploits/csrf.html)
+- 클라이언트는 이동·채팅·답변 작성 등 사용자 입력을 `POST /api/session/activity`로 알린다. 서버는 유효한 요청을 받은 시각을 사용한다. WebSocket 활동도 이 HTTP 요청으로 전달한다. 세션 조회, 자동 요청, Ping/Pong 자체는 활동으로 처리하지 않는다.
 
 ## HTTP API
 
@@ -24,6 +25,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 | 메서드와 경로 | 요청 | 성공 응답 |
 | --- | --- | --- |
 | `GET /api/session` | 없음 | `200`과 `{ playerId, displayName, expiresAt }` |
+| `POST /api/session/activity` | CSRF 헤더, 본문 없음 | `200`과 `{ expiresAt }`, 세션 쿠키 갱신 |
 | `GET /api/csrf` | 없음 | `200`과 `{ headerName, token }` |
 | `POST /logout` | CSRF 헤더 | `204`와 세션·열린 연결 종료 |
 | `GET /api/harbor/entry` | 없음 | 초기 산책 배포에 사용하는 `200`과 `{ mapId, x, y, direction, equipment }`. 좌표는 기본 부두 시작점이다. |
