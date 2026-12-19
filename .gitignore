@@ -93,3 +93,4 @@ logs/
 /AGENTS.md
 /docs/**/plans/
 /docs/feature-proposals.md
+/.agents/
