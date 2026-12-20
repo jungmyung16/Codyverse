@@ -9,12 +9,18 @@ Desktop.ini
 .vscode/
 *.swp
 *~
+/client/**/*.suo
+/client/**/*.ntvs*
+/client/**/*.njsproj
+/client/**/*.sln
+/client/**/*.sw?
 
 # 로컬 환경 변수와 인증 정보
 .env
 .env.*
 !.env.example
 !.env.*.example
+/client/**/*.local
 .dev.vars
 .dev.vars.*
 !.dev.vars.example
@@ -31,8 +37,8 @@ Desktop.ini
 
 # 클라이언트 의존성, 캐시와 빌드 결과
 node_modules/
-/client/dist/
-/client/dist-ssr/
+/client/**/dist/
+/client/**/dist-ssr/
 /client/coverage/
 /client/.vite/
 /client/.wrangler/
@@ -73,6 +79,11 @@ hs_err_pid*
 # 실행 로그와 데이터베이스 백업
 *.log
 logs/
+/client/**/npm-debug.log*
+/client/**/yarn-debug.log*
+/client/**/yarn-error.log*
+/client/**/pnpm-debug.log*
+/client/**/lerna-debug.log*
 /infra/backup/*.sql
 /infra/backup/*.sql.gz
 /infra/backup/*.dump
@@ -82,3 +93,4 @@ logs/
 /AGENTS.md
 /docs/**/plans/
 /docs/feature-proposals.md
+/.agents/

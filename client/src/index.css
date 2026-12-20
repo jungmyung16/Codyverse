@@ -1,0 +1,63 @@
+@font-face {
+  font-family: Galmuri11;
+  src: url('/fonts/galmuri/Galmuri11.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Pretendard;
+  src: url('/fonts/pretendard/PretendardVariable.woff2') format('woff2');
+  font-weight: 45 920;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --color-sea: #249e9c;
+  --color-mint: #83d8c5;
+  --color-cream: #fff1ce;
+  --color-wood: #b87542;
+  --color-coral: #f47b5e;
+  --color-light: #ffd477;
+  --color-ink: #513b35;
+  --color-ocean: #203c5c;
+  --color-action: #176b6b;
+  --color-action-hover: #115858;
+  --font-heading: Galmuri11, monospace;
+  --font-body: Pretendard, system-ui, sans-serif;
+
+  font-family: var(--font-body);
+  line-height: 1.6;
+  color: var(--color-ink);
+  background-color: var(--color-ocean);
+  color-scheme: light;
+  font-synthesis: none;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+}
+
+#root {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+h1, h2, p {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+}
+
+button:focus-visible {
+  outline: 3px solid var(--color-ink);
+  outline-offset: 4px;
+}
