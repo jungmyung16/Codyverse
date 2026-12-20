@@ -1,0 +1,137 @@
+.harbor-page {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--color-ocean);
+}
+
+.harbor-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background-color: var(--color-ocean);
+  background-image: url('/game-assets/login/harbor-pixel-sunset.png');
+  background-position: 90% center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.harbor-canvas {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  overflow: hidden;
+}
+
+.harbor-canvas--ready {
+  visibility: visible;
+}
+
+.harbor-canvas canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.harbor-header {
+  position: absolute;
+  inset: 16px 16px auto;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.harbor-preview-title,
+.harbor-account,
+.harbor-stage-message {
+  padding: 12px 16px;
+  border: 3px solid var(--color-ink);
+  border-radius: 6px;
+  background-color: var(--color-cream);
+  box-shadow: 0 4px 0 var(--color-ink), inset 0 0 0 2px #ffe0a2;
+}
+
+.harbor-preview-title {
+  font-family: var(--font-heading);
+  font-size: 17px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.harbor-account {
+  max-width: min(460px, 100%);
+  pointer-events: auto;
+}
+
+.harbor-account-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.harbor-display-name {
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+
+.harbor-button {
+  flex-shrink: 0;
+  min-height: 38px;
+  padding: 6px 12px;
+  border: 2px solid var(--color-ink);
+  border-radius: 4px;
+  background-color: var(--color-action);
+  box-shadow: 0 3px 0 #0e4545;
+  color: var(--color-cream);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.harbor-button:hover:enabled {
+  background-color: var(--color-action-hover);
+}
+
+.harbor-button:active:enabled {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #0e4545;
+}
+
+.harbor-button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.harbor-logout-error {
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.harbor-stage-message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 40px);
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .harbor-header {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .harbor-account {
+    align-self: flex-end;
+  }
+}

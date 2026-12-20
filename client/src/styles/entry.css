@@ -72,11 +72,6 @@
   line-height: 1.6;
 }
 
-.entry-message .entry-user {
-  font-family: var(--font-body);
-  font-weight: 700;
-}
-
 .entry-button {
   min-height: 52px;
   width: 100%;
