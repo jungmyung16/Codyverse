@@ -10,8 +10,8 @@ type EntryPageProps =
 
 const entryMessages: Record<EntryPageProps['status'], { title: string; description: string }> = {
   'signed-out': {
-    title: '항구에 입장하기',
-    description: '부트캠프 디스코드 서버 멤버만 입장할 수 있어요.',
+    title: '코디버스 월드에 오신 걸 환영합니다.',
+    description: '코디세이 디스코드 서버 멤버만 입장할 수 있어요.',
   },
   checking: {
     title: '로그인 확인 중',
@@ -23,7 +23,7 @@ const entryMessages: Record<EntryPageProps['status'], { title: string; descripti
   },
   'not-member': {
     title: '입장이 제한되었어요',
-    description: '부트캠프 디스코드 서버 멤버만 입장할 수 있어요.',
+    description: '코디세이 디스코드 서버 멤버만 입장할 수 있어요.',
   },
   'auth-failed': {
     title: '로그인 확인 실패',
