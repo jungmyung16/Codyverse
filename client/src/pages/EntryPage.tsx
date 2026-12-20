@@ -1,12 +1,17 @@
 import '../styles/entry.css'
 
 type EntryPageProps =
-  | { status: 'checking' | 'redirecting' | 'mobile' }
+  | { status: 'checking' | 'redirecting' | 'mobile' | 'logging-out' }
   | {
       status: 'signed-out' | 'not-member' | 'auth-failed' | 'expired'
       onLogin: () => void
     }
   | { status: 'session-error'; onRetry: () => void }
+  | {
+      status: 'authenticated' | 'logout-error'
+      displayName: string
+      onLogout: () => void
+    }
 
 const entryMessages: Record<EntryPageProps['status'], { title: string; description: string }> = {
   'signed-out': {
@@ -20,6 +25,18 @@ const entryMessages: Record<EntryPageProps['status'], { title: string; descripti
   redirecting: {
     title: '디스코드로 이동 중',
     description: '잠시만 기다려 주세요.',
+  },
+  authenticated: {
+    title: '환영해요!',
+    description: '항구 입장을 준비하고 있어요.',
+  },
+  'logging-out': {
+    title: '로그아웃 중',
+    description: '로그아웃하고 있어요.',
+  },
+  'logout-error': {
+    title: '로그아웃 실패',
+    description: '로그아웃하지 못했어요. 다시 시도해 주세요.',
   },
   'not-member': {
     title: '입장이 제한되었어요',
@@ -45,7 +62,8 @@ const entryMessages: Record<EntryPageProps['status'], { title: string; descripti
 
 export default function EntryPage(props: EntryPageProps) {
   const { title, description } = entryMessages[props.status]
-  const isWaiting = props.status === 'checking' || props.status === 'redirecting'
+  const isWaiting =
+    props.status === 'checking' || props.status === 'redirecting' || props.status === 'logging-out'
 
   return (
     <main className={props.status === 'mobile' ? 'entry-page entry-page--mobile' : 'entry-page'}>
@@ -61,7 +79,9 @@ export default function EntryPage(props: EntryPageProps) {
 
         <section className="entry-panel" aria-labelledby="entry-title">
           <div className="entry-message" aria-live="polite" aria-atomic="true">
-            <h2 id="entry-title">{title}</h2>
+            <h2 id="entry-title" className={props.status === 'authenticated' ? 'entry-user' : undefined}>
+              {props.status === 'authenticated' ? `${props.displayName}님, ${title}` : title}
+            </h2>
             <p>{description}</p>
           </div>
 
@@ -76,6 +96,12 @@ export default function EntryPage(props: EntryPageProps) {
           {'onRetry' in props && (
             <button className="entry-button" type="button" onClick={props.onRetry}>
               다시 시도
+            </button>
+          )}
+
+          {'onLogout' in props && (
+            <button className="entry-button" type="button" onClick={props.onLogout}>
+              {props.status === 'logout-error' ? '로그아웃 다시 시도' : '로그아웃'}
             </button>
           )}
 

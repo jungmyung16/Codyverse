@@ -1,4 +1,4 @@
-import { getLoginUrl } from './api/auth'
+import { useAuth } from './features/auth/useAuth'
 import EntryPage from './pages/EntryPage'
 
 function isMobileDevice() {
@@ -9,16 +9,29 @@ function isMobileDevice() {
   return isMobile || isDesktopModeIPad
 }
 
+function PcEntry() {
+  const { state, login, retry, logout } = useAuth()
+
+  switch (state.status) {
+    case 'authenticated':
+    case 'logout-error':
+      return (
+        <EntryPage status={state.status} displayName={state.session.displayName} onLogout={logout} />
+      )
+    case 'logging-out':
+      return <EntryPage status="logging-out" />
+    case 'session-error':
+      return <EntryPage status="session-error" onRetry={retry} />
+    case 'checking':
+    case 'redirecting':
+      return <EntryPage status={state.status} />
+    default:
+      return <EntryPage status={state.status} onLogin={login} />
+  }
+}
+
 function App() {
-  if (isMobileDevice()) {
-    return <EntryPage status="mobile" />
-  }
-
-  function handleLogin() {
-    window.location.assign(getLoginUrl())
-  }
-
-  return <EntryPage status="signed-out" onLogin={handleLogin} />
+  return isMobileDevice() ? <EntryPage status="mobile" /> : <PcEntry />
 }
 
 export default App

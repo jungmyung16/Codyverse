@@ -16,8 +16,10 @@ export function getLoginUrl() {
 }
 
 async function getJson(path: `/api/${string}`, signal?: AbortSignal): Promise<unknown> {
-  const response = await request(path, { signal })
+  return readOkJson(await request(path, { signal }))
+}
 
+async function readOkJson(response: Response): Promise<unknown> {
   if (response.status !== 200) {
     throw new Error(`예상과 다른 API 응답입니다. (HTTP ${response.status})`)
   }
@@ -75,13 +77,27 @@ export async function getCsrfToken(signal?: AbortSignal): Promise<CsrfToken> {
   return { headerName: data.headerName, token: data.token }
 }
 
-export async function logout(signal?: AbortSignal): Promise<void> {
+async function postWithCsrf(path: '/logout' | '/api/session/activity', signal?: AbortSignal) {
   const { headerName, token } = await getCsrfToken(signal)
-  const response = await request('/logout', {
+  return request(path, {
     method: 'POST',
     headers: { [headerName]: token },
     signal,
   })
+}
+
+export async function recordActivity(signal?: AbortSignal): Promise<string> {
+  const data = await readOkJson(await postWithCsrf('/api/session/activity', signal))
+
+  if (!isRecord(data) || !isIsoDateTime(data.expiresAt)) {
+    throw new Error('활동 갱신 응답 형식이 올바르지 않습니다.')
+  }
+
+  return data.expiresAt
+}
+
+export async function logout(signal?: AbortSignal): Promise<void> {
+  const response = await postWithCsrf('/logout', signal)
 
   if (response.status !== 204) {
     throw new Error(`예상과 다른 로그아웃 응답입니다. (HTTP ${response.status})`)
