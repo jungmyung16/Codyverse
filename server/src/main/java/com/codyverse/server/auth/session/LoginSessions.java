@@ -15,7 +15,10 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
+import java.util.function.Consumer;
 
 @Service
 public class LoginSessions {
@@ -40,6 +43,8 @@ public class LoginSessions {
         Instant now = clock.instant();
         Lifetime lifetime = new Lifetime(now.plus(MAX_LIFETIME), now.plus(IDLE));
         synchronized (session) {
+            // 컨테이너의 자동 정리보다 8시간 만료 알림이 먼저 실행되도록 여유를 둔다.
+            session.setMaxInactiveInterval((int) IDLE.plusMinutes(1).toSeconds());
             session.setAttribute(KEY, lifetime);
             lifetime.schedule(session);
         }
@@ -54,6 +59,22 @@ public class LoginSessions {
         Lifetime login = current(session);
         check(session, login, null);
         request.setAttribute(VERIFIED_LOGIN, login);
+    }
+
+    public enum EndReason { EXPIRED, SIGNED_OUT }
+
+    // 핸드셰이크 이후에도 검증 당시의 로그인에만 연결을 등록한다.
+    public interface Login {
+        void subscribe(Consumer<EndReason> listener);
+        void unsubscribe(Consumer<EndReason> listener);
+    }
+
+    public Login verifiedLogin(HttpServletRequest request) {
+        if (!(request.getAttribute(VERIFIED_LOGIN) instanceof Lifetime login)) {
+            throw new BusinessException(ErrorCode.SESSION_REQUIRED);
+        }
+        check(request.getSession(false), login, null);
+        return login;
     }
 
     public Instant recordActivity(HttpServletRequest request, HttpServletResponse response) {
@@ -104,6 +125,11 @@ public class LoginSessions {
             return;
         }
         synchronized (session) {
+            Lifetime login = current(session);
+            if (login != null) {
+                // 컨테이너가 HTTP 세션과 함께 소켓을 닫기 전에 만료를 알린다.
+                login.end();
+            }
             try {
                 session.invalidate();
             } catch (IllegalStateException ignored) {
@@ -122,15 +148,50 @@ public class LoginSessions {
         response.addCookie(cookie);
     }
 
-    private final class Lifetime implements HttpSessionBindingListener {
+    private final class Lifetime implements HttpSessionBindingListener, Login {
         private final Instant limit;
-        private Instant expiresAt;
+        private volatile Instant expiresAt;
+        private final Set<Consumer<EndReason>> listeners = new HashSet<>();
+        private EndReason ended;
         private volatile ScheduledFuture<?> task;
         private volatile boolean unbound;
 
         Lifetime(Instant limit, Instant expiresAt) {
             this.limit = limit;
             this.expiresAt = expiresAt;
+        }
+
+        @Override
+        public void subscribe(Consumer<EndReason> listener) {
+            EndReason reason;
+            synchronized (listeners) {
+                reason = ended;
+                if (reason == null && clock.instant().isBefore(expiresAt)) {
+                    listeners.add(listener);
+                    return;
+                }
+            }
+            listener.accept(reason == null ? EndReason.EXPIRED : reason);
+        }
+
+        @Override
+        public void unsubscribe(Consumer<EndReason> listener) {
+            synchronized (listeners) {
+                listeners.remove(listener);
+            }
+        }
+
+        void end() {
+            Set<Consumer<EndReason>> pending;
+            synchronized (listeners) {
+                if (ended != null) {
+                    return;
+                }
+                ended = clock.instant().isBefore(expiresAt) ? EndReason.SIGNED_OUT : EndReason.EXPIRED;
+                pending = Set.copyOf(listeners);
+                listeners.clear();
+            }
+            pending.forEach(listener -> listener.accept(ended));
         }
 
         // 매 입력마다 예약을 교체하지 않고 이전 만료 시각에 최신 기한을 확인한다.
@@ -157,6 +218,7 @@ public class LoginSessions {
         @Override
         public void valueUnbound(HttpSessionBindingEvent event) {
             unbound = true;
+            end();
             if (task != null) {
                 task.cancel(false);
             }
