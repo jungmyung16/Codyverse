@@ -7,19 +7,21 @@ import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AuthorizationCodeGrantRequest;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
+import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestTemplate;
 
 import java.net.http.HttpClient;
 import java.time.Duration;
 
 @Configuration(proxyBeanMethods = false)
-class OAuth2TokenConfig {
+class OAuth2ClientConfig {
 
-    @Bean
-    OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> authorizationCodeTokenClient() {
+    private JdkClientHttpRequestFactory requestFactory() {
         HttpClient http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -27,8 +29,22 @@ class OAuth2TokenConfig {
         var factory = new JdkClientHttpRequestFactory(http);
         // Java 25에서도 헤더 수신 후 본문을 읽는 동안 제한 시간을 적용한다.
         factory.setReadTimeout(Duration.ofSeconds(5));
+        return factory;
+    }
+
+    @Bean
+    DefaultOAuth2UserService discordUserInfoService() {
+        var rest = new RestTemplate(requestFactory());
+        rest.setErrorHandler(new OAuth2ErrorResponseErrorHandler());
+        var service = new DefaultOAuth2UserService();
+        service.setRestOperations(rest);
+        return service;
+    }
+
+    @Bean
+    OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> authorizationCodeTokenClient() {
         var rest = RestClient.builder()
-                .requestFactory(factory)
+                .requestFactory(requestFactory())
                 .configureMessageConverters(converters -> {
                     converters.addCustomConverter(new FormHttpMessageConverter());
                     converters.addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter());

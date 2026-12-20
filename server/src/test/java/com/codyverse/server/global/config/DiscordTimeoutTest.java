@@ -69,7 +69,7 @@ class DiscordTimeoutTest {
 
     @Test
     void userInfoStopsWhileBodyIsPending() {
-        var service = new SecurityConfig().discordUserInfoService();
+        var service = new OAuth2ClientConfig().discordUserInfoService();
         var registration = ClientRegistration.withRegistrationId("discord")
                 .clientId("test").clientSecret("test")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
