@@ -23,6 +23,12 @@
 - `app.discord.guild-id`는 멤버 조회에, `app.web-origin`은 로그인 복귀 주소와 HTTP·WebSocket 허용 출처 검증에 사용한다. 두 값은 인증과 실시간 연결 코드에서 읽어 적용해야 한다.
 - 서버 시각으로 로그인 성공 시각과 마지막 활동 시각을 기록한다. 두 시각에서 각각 24시간과 8시간을 더한 값 중 이른 시점에 세션과 연결된 WebSocket을 종료한다. 서블릿의 비활성 제한만으로는 자동 요청을 구별할 수 없어 별도로 검사한다. 활동 요청 성공 시 쿠키 수명을 남은 시간으로 갱신한다. [로그인과 세션 규칙](api.md#디스코드-로그인과-세션)
 
+### 로컬 다중 접속 검증
+
+- 로컬 개발 DB를 사용하고 서버 실행 환경에 `LOCAL_TEST_LOGIN_ENABLED=true`를 지정하면 `LocalTestLoginController`가 개발 로그인 API를 제공한다. 기본값은 `false`이며 `local`과 `prod`가 함께 활성화되면 API와 인증 예외가 모두 비활성화된다.
+- 개발 로그인은 루프백 요청 및 허용된 웹 출처를 확인하고 `UserService`로 `test:` 접두사의 사용자 ID를 등록·재사용한다. `CodyversePrincipal`, Spring Security 인증 컨텍스트, `LoginSessions`를 사용하며 로그인 세션이 이미 있는 경우 기존 세션과 연결을 정리하고 새 세션을 발급한다.
+- Playwright가 독립 브라우저 컨텍스트마다 이 API를 요청하고 HTTP 세션 및 WebSocket 연결을 검증한다. 로컬 Vite 개발 프록시는 `/ws/harbor`의 업그레이드 요청도 서버로 전달한다. [개발 로그인 API](api.md#로컬-개발용-로그인) · [실행 방법](../../client/README.md#로컬-다중-접속-검증)
+
 ## 패키지와 책임
 
 ```text
