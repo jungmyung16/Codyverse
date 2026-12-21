@@ -7,6 +7,8 @@ spring:
 app:
   api-base-url: ${API_BASE_URL:http://localhost:8080}
   web-origin: ${WEB_ORIGIN:http://localhost:5173}
+  local-test-login:
+    enabled: ${LOCAL_TEST_LOGIN_ENABLED:false}
 
 server:
   servlet:

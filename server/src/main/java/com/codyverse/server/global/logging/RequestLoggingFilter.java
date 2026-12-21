@@ -83,7 +83,7 @@ public class RequestLoggingFilter extends OncePerRequestFilter {
         }
         return switch (path) {
             case "/oauth2/authorization/discord", "/login/oauth2/code/discord", "/logout",
-                    "/api/session", "/api/csrf", "/api/harbor/entry", "/api/avatar/items",
+                    "/api/session", "/api/csrf", "/api/dev/login", "/api/harbor/entry", "/api/avatar/items",
                     "/api/avatar/equipment", "/api/questions/today", "/ws/harbor" -> path;
             default -> "UNMAPPED";
         };
