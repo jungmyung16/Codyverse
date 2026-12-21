@@ -57,14 +57,14 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
 
     const loadTimer = window.setTimeout(handleError, LOAD_TIMEOUT_MS)
 
-    async function startGame() {
+    async function startGame(hostElement: HTMLDivElement) {
       try {
         // 인증 이후에만 Phaser와 장면 코드를 불러온다.
         const [Phaser, { HarborScene }] = await Promise.all([
           import('phaser'),
           import('./scenes/HarborScene'),
         ])
-        if (disposed || failed || !host.isConnected) return
+        if (disposed || failed || !hostElement.isConnected) return
 
         const harborScene = new HarborScene({
           displayName: sceneOptions.current.displayName,
@@ -82,9 +82,9 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
 
         game = new Phaser.Game({
           type: Phaser.AUTO,
-          parent: host,
-          width: Math.max(1, host.clientWidth),
-          height: Math.max(1, host.clientHeight),
+          parent: hostElement,
+          width: Math.max(1, hostElement.clientWidth),
+          height: Math.max(1, hostElement.clientHeight),
           scale: {
             mode: Phaser.Scale.RESIZE,
             autoRound: true,
@@ -104,7 +104,7 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
       }
     }
 
-    void startGame()
+    void startGame(host)
 
     return () => {
       disposed = true
