@@ -1,12 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Game } from 'phaser'
+import type { HarborScene } from './scenes/HarborScene'
 
 const LOAD_TIMEOUT_MS = 15_000
 
-export default function PhaserGame() {
+interface PhaserGameProps {
+  displayName: string
+  inputEnabled: boolean
+}
+
+export default function PhaserGame({ displayName, inputEnabled }: PhaserGameProps) {
   const hostRef = useRef<HTMLDivElement>(null)
+  const sceneRef = useRef<HarborScene | null>(null)
+  const sceneOptions = useRef({ displayName, inputEnabled })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
+
+  useEffect(() => {
+    sceneOptions.current = { displayName, inputEnabled }
+    sceneRef.current?.setDisplayName(displayName)
+    sceneRef.current?.setInputEnabled(inputEnabled)
+  }, [displayName, inputEnabled])
 
   useEffect(() => {
     const host = hostRef.current
@@ -17,6 +31,8 @@ export default function PhaserGame() {
     let game: Game | undefined
 
     function destroyGame() {
+      sceneRef.current?.setInputEnabled(false)
+      sceneRef.current = null
       game?.destroy(true)
       game = undefined
     }
@@ -46,6 +62,13 @@ export default function PhaserGame() {
         ])
         if (disposed || failed || !host.isConnected) return
 
+        const harborScene = new HarborScene({
+          ...sceneOptions.current,
+          onReady: handleReady,
+          onError: handleError,
+        })
+        sceneRef.current = harborScene
+
         game = new Phaser.Game({
           type: Phaser.AUTO,
           parent: host,
@@ -58,10 +81,11 @@ export default function PhaserGame() {
           },
           backgroundColor: '#203c5c',
           pixelArt: true,
+          roundPixels: true,
           input: false,
           autoFocus: false,
           audio: { noAudio: true },
-          scene: [new HarborScene(handleReady, handleError)],
+          scene: [harborScene],
         })
         if (disposed || failed) destroyGame()
       } catch {
