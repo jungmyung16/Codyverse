@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -83,6 +85,40 @@ class SessionApiTest {
         mvc.perform(get("/api/session").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.expiresAt").value("2026-12-01T08:01:00Z"));
+    }
+
+    @Test
+    void harborEntryUsesDefaultSpawnAndEmptyEquipment(@Autowired ObjectMapper json) throws Exception {
+        var map = json.readTree(new ClassPathResource("maps/harbor.json").getContentAsByteArray());
+        var spawn = map.get("layers").valueStream()
+                .filter(layer -> "spawns".equals(layer.path("name").asString()))
+                .flatMap(layer -> layer.get("objects").valueStream())
+                .filter(point -> "default".equals(point.path("name").asString()))
+                .findFirst().orElseThrow();
+        var direction = spawn.get("properties").valueStream()
+                .filter(property -> "direction".equals(property.path("name").asString()))
+                .findFirst().orElseThrow().get("value").asString();
+        mvc.perform(get("/api/harbor/entry").session(session))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mapId").value("harbor"))
+                .andExpect(jsonPath("$.x").value(spawn.get("x").asDouble()))
+                .andExpect(jsonPath("$.y").value(spawn.get("y").asDouble()))
+                .andExpect(jsonPath("$.direction").value(direction))
+                .andExpect(jsonPath("$.equipment.hat").value(nullValue()))
+                .andExpect(jsonPath("$.equipment.faceAccessory").value(nullValue()))
+                .andExpect(jsonPath("$.equipment.handheld").value(nullValue()))
+                .andExpect(cookie().doesNotExist("JSESSIONID"));
+    }
+
+    @Test
+    void harborEntryRequiresActiveSession() throws Exception {
+        mvc.perform(get("/api/harbor/entry"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_REQUIRED"));
+        when(clock.instant()).thenReturn(START.plus(8, ChronoUnit.HOURS));
+        mvc.perform(get("/api/harbor/entry").session(session))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("SESSION_REQUIRED"));
     }
 
     @Test
