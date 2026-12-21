@@ -16,6 +16,12 @@ export default defineConfig(({ mode }) => {
       host: 'localhost',
       port: 5173,
       strictPort: true,
+      fs: {
+        allow: [
+          fileURLToPath(new URL('./', import.meta.url)),
+          fileURLToPath(new URL('../shared/maps/', import.meta.url)),
+        ],
+      },
       proxy: {
         '/api': proxy,
         '/oauth2': proxy,

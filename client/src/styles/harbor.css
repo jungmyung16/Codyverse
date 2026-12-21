@@ -45,7 +45,7 @@
   pointer-events: none;
 }
 
-.harbor-preview-title,
+.harbor-guide,
 .harbor-account,
 .harbor-stage-message {
   padding: 12px 16px;
@@ -55,11 +55,16 @@
   box-shadow: 0 4px 0 var(--color-ink), inset 0 0 0 2px #ffe0a2;
 }
 
-.harbor-preview-title {
+.harbor-title {
   font-family: var(--font-heading);
   font-size: 17px;
   font-weight: 400;
   white-space: nowrap;
+}
+
+.harbor-controls {
+  margin-top: 4px;
+  font-size: 13px;
 }
 
 .harbor-account {
@@ -125,6 +130,147 @@
   text-align: center;
 }
 
+.harbor-interaction-hint {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border: 3px solid var(--color-ink);
+  border-radius: 6px;
+  background-color: var(--color-cream);
+  box-shadow: 0 3px 0 var(--color-ink);
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.harbor-interaction-hint kbd {
+  min-width: 30px;
+  padding: 2px 8px;
+  border: 2px solid var(--color-ink);
+  border-radius: 4px;
+  background-color: var(--color-action);
+  color: var(--color-cream);
+  font-family: var(--font-heading);
+  text-align: center;
+}
+
+.harbor-items-button {
+  position: absolute;
+  right: 16px;
+  bottom: 24px;
+  min-width: 92px;
+  padding: 10px 18px;
+}
+
+.harbor-panel {
+  position: fixed;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 3px solid var(--color-ink);
+  border-radius: 8px;
+  background-color: var(--color-cream);
+  box-shadow: 0 5px 0 var(--color-ink), inset 0 0 0 2px #ffe0a2;
+  color: var(--color-ink);
+}
+
+.harbor-panel::backdrop {
+  background-color: rgb(32 60 92 / 24%);
+}
+
+.harbor-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 2px solid var(--color-ink);
+  background-color: #ffe0a2;
+}
+
+.harbor-panel-header h2 {
+  font-family: var(--font-heading);
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.harbor-panel-body {
+  display: grid;
+  gap: 16px;
+  padding: 24px;
+}
+
+.harbor-panel-notice {
+  padding: 16px;
+  border-radius: 4px;
+  background-color: rgb(184 117 66 / 12%);
+  font-size: 15px;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.harbor-item-layout {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(0, 1.5fr);
+  gap: 16px;
+  align-items: center;
+}
+
+.harbor-avatar-preview {
+  display: grid;
+  justify-items: center;
+  padding: 12px 4px;
+  border: 2px solid var(--color-ink);
+  border-radius: 4px;
+  background-color: rgb(131 216 197 / 32%);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.harbor-avatar-sprite {
+  width: 96px;
+  height: 96px;
+  background-image: url('/game-assets/avatar/harbor-spirit/body.png');
+  background-size: 960px 384px;
+  background-position: 0 0;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.harbor-equipment-slots {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.harbor-equipment-slots > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  border: 2px solid var(--color-wood);
+  border-radius: 4px;
+  font-size: 14px;
+}
+
+.harbor-equipment-slots dt {
+  font-weight: 700;
+}
+
+.harbor-equipment-slots dd {
+  margin: 0;
+  font-size: 13px;
+}
+
 @media (max-width: 640px) {
   .harbor-header {
     flex-direction: column;
@@ -133,5 +279,13 @@
 
   .harbor-account {
     align-self: flex-end;
+  }
+
+  .harbor-interaction-hint {
+    bottom: 82px;
+  }
+
+  .harbor-panel-body {
+    padding: 16px;
   }
 }

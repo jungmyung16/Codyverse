@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import HarborPanel from '../features/harbor/HarborPanel'
+import type { HarborPanelKind } from '../features/harbor/HarborPanel'
 import PhaserGame from '../game/PhaserGame'
 import '../styles/harbor.css'
 
@@ -8,12 +11,21 @@ interface HarborPageProps {
 }
 
 export default function HarborPage({ status, displayName, onLogout }: HarborPageProps) {
+  const [openPanel, setOpenPanel] = useState<HarborPanelKind | null>(null)
+
   return (
     <main className="harbor-page" aria-label="코디버스 항구">
-      <PhaserGame />
+      <PhaserGame
+        displayName={displayName}
+        inputEnabled={status !== 'logging-out' && openPanel === null}
+        onOpenPanel={setOpenPanel}
+      />
 
       <header className="harbor-header">
-        <h1 className="harbor-preview-title">항구 미리보기</h1>
+        <div className="harbor-guide">
+          <h1 className="harbor-title">항구</h1>
+          <p className="harbor-controls">WASD · 방향키로 이동</p>
+        </div>
 
         <section className="harbor-account" aria-label="로그인 정보">
           <div className="harbor-account-row">
@@ -34,6 +46,8 @@ export default function HarborPage({ status, displayName, onLogout }: HarborPage
           )}
         </section>
       </header>
+
+      {openPanel && <HarborPanel panel={openPanel} onClose={() => setOpenPanel(null)} />}
     </main>
   )
 }
