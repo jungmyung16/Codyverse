@@ -17,22 +17,30 @@ interface HarborSceneOptions {
   inputEnabled: boolean
   onReady: () => void
   onError: () => void
+  onQuestionBoardNearby: (nearby: boolean) => void
+  onOpenQuestionBoard: () => void
 }
 
 export class HarborScene extends Phaser.Scene {
   private readonly onReady: () => void
   private readonly onError: () => void
+  private readonly onQuestionBoardNearby: (nearby: boolean) => void
+  private readonly onOpenQuestionBoard: () => void
   private displayName: string
   private inputEnabled: boolean
   private player?: Player
   private movementInput?: MovementInput
   private mapSize?: MapSize
   private obstacles: CollisionRectangle[] = []
+  private questionBoardArea?: Phaser.Geom.Rectangle
+  private nearQuestionBoard = false
 
   constructor(options: HarborSceneOptions) {
     super('HarborScene')
     this.onReady = options.onReady
     this.onError = options.onError
+    this.onQuestionBoardNearby = options.onQuestionBoardNearby
+    this.onOpenQuestionBoard = options.onOpenQuestionBoard
     this.displayName = options.displayName
     this.inputEnabled = options.inputEnabled
   }
@@ -94,6 +102,13 @@ export class HarborScene extends Phaser.Scene {
         return { x, y, width, height }
       })
 
+      const board = map.getObjectLayer('interactions')?.objects.find((object) => object.name === 'question-board')
+      if (
+        !board?.rectangle || board.x === undefined || board.y === undefined ||
+        board.width === undefined || board.height === undefined || board.width <= 0 || board.height <= 0
+      ) throw new Error('게시판 접근 영역이 올바르지 않습니다.')
+      this.questionBoardArea = new Phaser.Geom.Rectangle(board.x, board.y, board.width, board.height)
+
       const spawn = map.getObjectLayer('spawns')?.objects.find((object) => object.name === 'default')
       const direction: unknown = Array.isArray(spawn?.properties)
         ? spawn.properties.find((property) => property.name === 'direction')?.value
@@ -154,9 +169,30 @@ export class HarborScene extends Phaser.Scene {
   }
 
   private handleFirstRender() {
-    this.movementInput = new MovementInput()
+    this.movementInput = new MovementInput(this.openQuestionBoard)
     this.movementInput.setEnabled(this.inputEnabled)
+    this.updateQuestionBoardNearby()
     this.onReady()
+  }
+
+  private isNearQuestionBoard() {
+    return !!(this.player && this.questionBoardArea?.contains(this.player.sprite.x, this.player.sprite.y))
+  }
+
+  private updateQuestionBoardNearby() {
+    const nearby = this.isNearQuestionBoard()
+    if (this.nearQuestionBoard === nearby) return
+    this.nearQuestionBoard = nearby
+    this.onQuestionBoardNearby(nearby)
+  }
+
+  private openQuestionBoard = () => {
+    if (!this.inputEnabled || !this.isNearQuestionBoard()) return false
+
+    // React가 패널을 표시하기 전에 현재 위치에서 이동을 먼저 잠근다.
+    this.setInputEnabled(false)
+    this.onOpenQuestionBoard()
+    return true
   }
 
   setDisplayName(displayName: string) {
@@ -172,6 +208,7 @@ export class HarborScene extends Phaser.Scene {
   update(_time: number, delta: number) {
     if (!this.player || !this.mapSize || !this.movementInput) return
     this.player.update(this.movementInput.getDirection(), delta, this.mapSize, this.obstacles)
+    this.updateQuestionBoardNearby()
   }
 
   private cleanup() {
@@ -180,6 +217,8 @@ export class HarborScene extends Phaser.Scene {
     this.player = undefined
     this.mapSize = undefined
     this.obstacles = []
+    this.questionBoardArea = undefined
+    this.nearQuestionBoard = false
     this.scale.off(Phaser.Scale.Events.RESIZE, this.resizeCamera, this)
     this.game.events.off(Phaser.Core.Events.POST_RENDER, this.handleFirstRender, this)
     this.events.off(Phaser.Scenes.Events.SHUTDOWN, this.cleanup, this)

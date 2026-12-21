@@ -1,26 +1,29 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Game } from 'phaser'
 import type { HarborScene } from './scenes/HarborScene'
+import type { HarborPanelKind } from '../features/harbor/HarborPanel'
 
 const LOAD_TIMEOUT_MS = 15_000
 
 interface PhaserGameProps {
   displayName: string
   inputEnabled: boolean
+  onOpenPanel: (panel: HarborPanelKind) => void
 }
 
-export default function PhaserGame({ displayName, inputEnabled }: PhaserGameProps) {
+export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: PhaserGameProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HarborScene | null>(null)
-  const sceneOptions = useRef({ displayName, inputEnabled })
+  const sceneOptions = useRef({ displayName, inputEnabled, onOpenPanel })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
+  const [nearQuestionBoard, setNearQuestionBoard] = useState(false)
 
   useEffect(() => {
-    sceneOptions.current = { displayName, inputEnabled }
+    sceneOptions.current = { displayName, inputEnabled, onOpenPanel }
     sceneRef.current?.setDisplayName(displayName)
     sceneRef.current?.setInputEnabled(inputEnabled)
-  }, [displayName, inputEnabled])
+  }, [displayName, inputEnabled, onOpenPanel])
 
   useEffect(() => {
     const host = hostRef.current
@@ -48,6 +51,7 @@ export default function PhaserGame({ displayName, inputEnabled }: PhaserGameProp
       failed = true
       window.clearTimeout(loadTimer)
       destroyGame()
+      setNearQuestionBoard(false)
       setStatus('error')
     }
 
@@ -63,9 +67,16 @@ export default function PhaserGame({ displayName, inputEnabled }: PhaserGameProp
         if (disposed || failed || !host.isConnected) return
 
         const harborScene = new HarborScene({
-          ...sceneOptions.current,
+          displayName: sceneOptions.current.displayName,
+          inputEnabled: sceneOptions.current.inputEnabled,
           onReady: handleReady,
           onError: handleError,
+          onQuestionBoardNearby: (nearby) => {
+            if (!disposed && !failed) setNearQuestionBoard(nearby)
+          },
+          onOpenQuestionBoard: () => {
+            if (!disposed && !failed) sceneOptions.current.onOpenPanel('question')
+          },
         })
         sceneRef.current = harborScene
 
@@ -103,8 +114,15 @@ export default function PhaserGame({ displayName, inputEnabled }: PhaserGameProp
   }, [attempt])
 
   function retry() {
+    setNearQuestionBoard(false)
     setStatus('loading')
     setAttempt((previous) => previous + 1)
+  }
+
+  function openItems() {
+    if (status !== 'ready' || !inputEnabled) return
+    sceneRef.current?.setInputEnabled(false)
+    onOpenPanel('items')
   }
 
   return (
@@ -129,6 +147,20 @@ export default function PhaserGame({ displayName, inputEnabled }: PhaserGameProp
             다시 시도
           </button>
         </div>
+      )}
+
+      {status === 'ready' && (
+        <>
+          {inputEnabled && nearQuestionBoard && (
+            <div className="harbor-interaction-hint" role="status">
+              <kbd>E</kbd>
+              <span>오늘의 질문</span>
+            </div>
+          )}
+          <button className="harbor-button harbor-items-button" type="button" disabled={!inputEnabled} onClick={openItems}>
+            아이템
+          </button>
+        </>
       )}
     </div>
   )

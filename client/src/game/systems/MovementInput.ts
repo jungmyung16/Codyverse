@@ -11,9 +11,11 @@ function isEditable(target: EventTarget | null) {
 
 export class MovementInput {
   private readonly pressed = new Set<string>()
+  private readonly onInteract: () => boolean
   private enabled = true
 
-  constructor() {
+  constructor(onInteract: () => boolean) {
+    this.onInteract = onInteract
     window.addEventListener('keydown', this.handleKeyDown)
     window.addEventListener('keyup', this.handleKeyUp, true)
     window.addEventListener('blur', this.reset)
@@ -41,11 +43,17 @@ export class MovementInput {
   }
 
   private handleKeyDown = (event: KeyboardEvent) => {
-    if (!MOVEMENT_KEYS.has(event.code)) return
+    if (!MOVEMENT_KEYS.has(event.code) && event.code !== 'KeyE') return
     if (
       !this.enabled || document.hidden || event.defaultPrevented || event.isComposing ||
-      event.ctrlKey || event.altKey || event.metaKey || isEditable(event.target)
+      event.ctrlKey || event.altKey || event.metaKey ||
+      isEditable(event.target) || isEditable(document.activeElement)
     ) return
+
+    if (event.code === 'KeyE') {
+      if (!event.repeat && this.onInteract()) event.preventDefault()
+      return
+    }
 
     event.preventDefault()
     // 포커스나 패널 상태 변경으로 지워진 키는 새로 눌렀을 때만 다시 활성화한다.
