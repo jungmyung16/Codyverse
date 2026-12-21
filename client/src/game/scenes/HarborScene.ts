@@ -150,6 +150,7 @@ export class HarborScene extends Phaser.Scene {
       .setSize(size.width, size.height)
       .setZoom(zoom)
       .centerOn(this.player.sprite.x, this.player.sprite.y)
+    this.player.setNameResolution(zoom)
   }
 
   private handleFirstRender() {

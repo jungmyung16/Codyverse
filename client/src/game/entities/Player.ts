@@ -39,7 +39,7 @@ export class Player {
       fontSize: '10px',
       color: '#fff1ce',
       stroke: '#513b35',
-      strokeThickness: 2,
+      strokeThickness: 1,
       align: 'center',
     }).setOrigin(0.5, 1).setDepth(nameDepth)
 
@@ -74,6 +74,12 @@ export class Player {
 
   setDisplayName(displayName: string) {
     this.nameLabel.setText(displayName)
+  }
+
+  setNameResolution(zoom: number) {
+    if (this.nameLabel.style.resolution !== zoom) {
+      this.nameLabel.setResolution(zoom)
+    }
   }
 
   update(input: Position, delta: number, mapSize: MapSize, obstacles: readonly CollisionRectangle[]) {
