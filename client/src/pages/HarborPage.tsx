@@ -5,6 +5,8 @@ import PhaserGame from '../game/PhaserGame'
 import type { PhaserGameHandle } from '../game/PhaserGame'
 import type { Equipment } from '../features/avatar/equipment'
 import type { ConnectionStatus } from '../network/harborConnection'
+import HarborChat from '../features/chat/HarborChat'
+import { useHarborChat } from '../features/chat/useHarborChat'
 import '../styles/harbor.css'
 
 interface HarborPageProps {
@@ -19,13 +21,19 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
   const [openPanel, setOpenPanel] = useState<HarborPanelKind | null>(null)
   const [equipment, setEquipment] = useState<Equipment | null>(null)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting')
+  const [chatReady, setChatReady] = useState(false)
   const gameRef = useRef<PhaserGameHandle>(null)
+  const chat = useHarborChat(playerId)
+  const showChat = connectionStatus !== 'left' && connectionStatus !== 'replaced' && connectionStatus !== 'expired'
+  const canChat = chatReady && connectionStatus === 'connected' && status !== 'logging-out' && openPanel === null
 
   function handleConnectionStatus(next: ConnectionStatus) {
     setConnectionStatus(next)
     if (next === 'connected') return
 
-    if (next === 'replaced' || next === 'expired' || next === 'left') {
+    const terminal = next === 'replaced' || next === 'expired' || next === 'left'
+    chat.resetConnection(terminal)
+    if (terminal) {
       setEquipment(null)
       setOpenPanel(null)
     } else {
@@ -53,12 +61,33 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
         onSessionExpired={onSessionExpired}
         onConnectionStatus={handleConnectionStatus}
         onEquipment={setEquipment}
+        onChatReady={setChatReady}
+        onChatMessage={chat.receive}
+        onChatError={chat.receiveError}
+        onChatReset={() => chat.resetConnection(false)}
       />
 
       <header className="harbor-header">
-        <div className="harbor-guide">
-          <h1 className="harbor-title">항구</h1>
-          <p className="harbor-controls">WASD · 방향키로 이동 · F 손인사</p>
+        <div className="harbor-hud-left">
+          <div className="harbor-guide">
+            <h1 className="harbor-title">항구</h1>
+            <p className="harbor-controls">WASD · 방향키로 이동 · F 손인사</p>
+          </div>
+          {showChat && (
+            <HarborChat
+              playerId={playerId}
+              draft={chat.draft}
+              channel={chat.channel}
+              messages={chat.messages}
+              sending={chat.sending}
+              rateLimited={chat.rateLimited}
+              notice={chat.notice}
+              ready={canChat}
+              onDraftChange={chat.changeDraft}
+              onChannelChange={chat.changeChannel}
+              onSend={() => chat.send((request) => gameRef.current?.sendChat(request) ?? false)}
+            />
+          )}
         </div>
 
         <section className="harbor-account" aria-label="로그인 정보">

@@ -26,6 +26,30 @@ export interface HarborSnapshot {
   players: PlayerState[]
 }
 
+export type ChatChannel = 'GLOBAL' | 'BUBBLE'
+
+export interface ChatRequest {
+  channel: ChatChannel
+  body: string
+  requestId: string
+}
+
+export interface ChatMessage {
+  playerId: string
+  displayName: string
+  channel: ChatChannel
+  body: string
+  sentAt: string
+  requestId?: string
+}
+
+export interface HarborError {
+  code: string
+  message: string
+  requestId?: string
+  retryAfterMs?: number
+}
+
 export type HarborMessage =
   | { type: 'HARBOR_SNAPSHOT'; payload: HarborSnapshot }
   | { type: 'PLAYER_JOINED'; payload: { player: PlayerState } }
@@ -33,8 +57,9 @@ export type HarborMessage =
   | { type: 'POSITION_CORRECTED'; payload: MovementState & { seq: number } }
   | { type: 'PLAYER_LEFT' | 'WAVE'; payload: { playerId: string } }
   | { type: 'EQUIPMENT_CHANGED'; payload: { playerId: string; equipment: Equipment } }
+  | { type: 'CHAT_MESSAGE'; payload: ChatMessage }
   | { type: 'SESSION_EXPIRED' | 'SESSION_REPLACED'; payload: Record<string, unknown> }
-  | { type: 'ERROR'; payload: { code: string; message: string } }
+  | { type: 'ERROR'; payload: HarborError }
 
 export function isDirection(value: unknown): value is Direction {
   return DIRECTIONS.some((direction) => direction === value)
@@ -96,12 +121,33 @@ export function readHarborMessage(raw: unknown): HarborMessage | undefined {
         return { type, payload: { playerId: payload.playerId, equipment: payload.equipment } }
       }
       break
+    case 'CHAT_MESSAGE':
+      if (isId(payload.playerId) && isId(payload.displayName) &&
+        (payload.channel === 'GLOBAL' || payload.channel === 'BUBBLE') &&
+        isId(payload.body) && typeof payload.sentAt === 'string' && Number.isFinite(Date.parse(payload.sentAt)) &&
+        (payload.requestId === undefined || payload.requestId === null || isId(payload.requestId))) {
+        const message: ChatMessage = {
+          playerId: payload.playerId,
+          displayName: payload.displayName,
+          channel: payload.channel,
+          body: payload.body,
+          sentAt: payload.sentAt,
+        }
+        if (isId(payload.requestId)) message.requestId = payload.requestId
+        return { type, payload: message }
+      }
+      break
     case 'SESSION_EXPIRED':
     case 'SESSION_REPLACED':
       return { type, payload }
     case 'ERROR':
       if (typeof payload.code === 'string' && typeof payload.message === 'string') {
-        return { type, payload: { code: payload.code, message: payload.message } }
+        const error: HarborError = { code: payload.code, message: payload.message }
+        if (isId(payload.requestId)) error.requestId = payload.requestId
+        if (typeof payload.retryAfterMs === 'number' && Number.isSafeInteger(payload.retryAfterMs) && payload.retryAfterMs >= 0) {
+          error.retryAfterMs = payload.retryAfterMs
+        }
+        return { type, payload: error }
       }
       break
   }

@@ -5,6 +5,7 @@ import { moveWithCollisions } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize, Position } from '../systems/harborCollision'
 import { FRAMES_PER_DIRECTION, PLAYER_FRAME_SIZE, PLAYER_GROUND, PLAYER_TEXTURE } from '../systems/avatarEquipment'
 import { AvatarAppearance } from './AvatarAppearance'
+import { ChatBubble } from './ChatBubble'
 import type { Equipment } from '../../features/avatar/equipment'
 
 export { PLAYER_TEXTURE, PLAYER_FRAME_SIZE }
@@ -21,6 +22,7 @@ export class Player {
   readonly sprite: Phaser.GameObjects.Sprite
   private readonly nameLabel: Phaser.GameObjects.Text
   private readonly appearance: AvatarAppearance
+  private chatBubble?: ChatBubble
   private direction: Direction
   private moving = false
   private waving = false
@@ -90,6 +92,7 @@ export class Player {
 
   setDisplayName(displayName: string) {
     this.nameLabel.setText(displayName)
+    this.positionChatBubble()
   }
 
   setEquipment(equipment: Equipment) {
@@ -104,6 +107,27 @@ export class Player {
     if (this.nameLabel.style.resolution !== zoom) {
       this.nameLabel.setResolution(zoom)
     }
+    this.chatBubble?.setResolution(zoom)
+    this.positionChatBubble()
+  }
+
+  showChatBubble(body: string, expiresAt: number) {
+    if (expiresAt <= performance.now()) return
+    this.chatBubble ??= new ChatBubble(this.sprite.scene, this.nameLabel.depth + 1, this.nameLabel.style.resolution)
+    this.chatBubble.show(body, expiresAt)
+    this.positionChatBubble()
+  }
+
+  clearChatBubble() {
+    this.chatBubble?.clear()
+  }
+
+  updateChatBubble(now: number) {
+    this.chatBubble?.update(now)
+  }
+
+  private positionChatBubble() {
+    this.chatBubble?.setPosition(this.nameLabel.x, this.nameLabel.y - this.nameLabel.height - 3)
   }
 
   getState(): MovementState {
@@ -116,6 +140,7 @@ export class Player {
     this.sprite.setPosition(state.x, state.y).setDepth(state.y)
     this.appearance.setPosition(state.x, state.y)
     this.nameLabel.setPosition(state.x, state.y - NAME_OFFSET)
+    this.positionChatBubble()
     this.playAnimation()
   }
 
@@ -162,6 +187,7 @@ export class Player {
       this.sprite.setPosition(next.x, next.y).setDepth(next.y)
       this.appearance.setPosition(next.x, next.y)
       this.nameLabel.setPosition(next.x, next.y - NAME_OFFSET)
+      this.positionChatBubble()
     }
 
     this.playAnimation()
@@ -176,6 +202,8 @@ export class Player {
   destroy() {
     this.sprite.off('animationcomplete', this.finishWave)
     this.sprite.destroy()
+    this.chatBubble?.destroy()
+    this.chatBubble = undefined
     this.nameLabel.destroy()
   }
 }

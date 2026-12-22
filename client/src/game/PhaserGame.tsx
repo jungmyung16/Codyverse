@@ -6,12 +6,15 @@ import type { HarborPanelKind } from '../features/harbor/HarborPanel'
 import { HarborConnection } from '../network/harborConnection'
 import type { ConnectionStatus } from '../network/harborConnection'
 import type { Equipment } from '../features/avatar/equipment'
+import type { ChatMessage, ChatRequest, HarborError } from '../network/harborMessages'
+import { CHAT_BUBBLE_DURATION_MS } from './entities/ChatBubble'
 
 const LOAD_TIMEOUT_MS = 15_000
 
 export interface PhaserGameHandle {
   saveEquipment: (equipment: Equipment, signal: AbortSignal) => Promise<void>
   refreshEquipment: () => void
+  sendChat: (request: ChatRequest) => boolean
 }
 
 interface PhaserGameProps {
@@ -23,18 +26,34 @@ interface PhaserGameProps {
   onSessionExpired: () => void
   onEquipment: (equipment: Equipment) => void
   onConnectionStatus: (status: ConnectionStatus) => void
+  onChatReady: (ready: boolean) => void
+  onChatMessage: (message: ChatMessage) => void
+  onChatError: (error: HarborError) => void
+  onChatReset: () => void
 }
 
-export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus }: PhaserGameProps) {
+export default function PhaserGame({
+  ref, playerId, inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus,
+  onChatReady, onChatMessage, onChatError, onChatReset,
+}: PhaserGameProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HarborScene | null>(null)
   const connectionRef = useRef<HarborConnection | null>(null)
-  const sceneOptions = useRef({ inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus })
+  const sceneOptions = useRef({
+    inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus,
+    onChatMessage, onChatError, onChatReset,
+  })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting')
   const [attempt, setAttempt] = useState(0)
   const [nearQuestionBoard, setNearQuestionBoard] = useState(false)
   const [requestError, setRequestError] = useState('')
+  const ready = status === 'ready' && connectionStatus === 'connected'
+  const canChat = ready && !loggingOut
+
+  useEffect(() => {
+    onChatReady(canChat)
+  }, [canChat, onChatReady])
 
   useImperativeHandle(ref, () => ({
     async saveEquipment(equipment, signal) {
@@ -45,13 +64,19 @@ export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, on
     refreshEquipment() {
       connectionRef.current?.refreshEquipment()
     },
-  }), [])
+    sendChat(request) {
+      return canChat && (connectionRef.current?.sendChat(request) ?? false)
+    },
+  }), [canChat])
 
   useEffect(() => {
-    sceneOptions.current = { inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus }
+    sceneOptions.current = {
+      inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus,
+      onChatMessage, onChatError, onChatReset,
+    }
     sceneRef.current?.setInputEnabled(inputEnabled)
     connectionRef.current?.setSuspended(loggingOut)
-  }, [inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus])
+  }, [inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus, onChatMessage, onChatError, onChatReset])
 
   useEffect(() => {
     const host = hostRef.current
@@ -61,6 +86,8 @@ export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, on
     let failed = false
     let game: Game | undefined
     let connected = false
+    let sceneReady = false
+    const pendingBubbles = new Map<string, { body: string; expiresAt: number }>()
     const connection = new HarborConnection({
       playerId,
       onStatus: (next) => {
@@ -70,14 +97,41 @@ export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, on
         setConnectionStatus(next)
         sceneOptions.current.onConnectionStatus(next)
         if (!connected) {
+          pendingBubbles.clear()
           setRequestError('')
         }
         if (next === 'expired') sceneOptions.current.onSessionExpired()
       },
       onMessage: (message) => {
         if (disposed || failed) return
-        if (message.type === 'ERROR') setRequestError(message.payload.message)
         try {
+          if (message.type === 'ERROR') {
+            if (message.payload.requestId !== undefined) sceneOptions.current.onChatError(message.payload)
+            else setRequestError(message.payload.message)
+            return
+          }
+          if (message.type === 'CHAT_MESSAGE') {
+            const chatMessage = message.payload
+            sceneOptions.current.onChatMessage(chatMessage)
+            if (chatMessage.channel === 'BUBBLE') {
+              const expiresAt = performance.now() + CHAT_BUBBLE_DURATION_MS
+              if (sceneReady) {
+                sceneRef.current?.showChatBubble(chatMessage.playerId, chatMessage.body, expiresAt)
+              } else {
+                const snapshot = connection.getSnapshot()
+                if (snapshot && (chatMessage.playerId === snapshot.self.playerId ||
+                  snapshot.players.some((player) => player.playerId === chatMessage.playerId))) {
+                  pendingBubbles.set(chatMessage.playerId, { body: chatMessage.body, expiresAt })
+                }
+              }
+            }
+            return
+          }
+          if (message.type === 'PLAYER_LEFT') pendingBubbles.delete(message.payload.playerId)
+          if (message.type === 'HARBOR_SNAPSHOT') {
+            pendingBubbles.clear()
+            sceneOptions.current.onChatReset()
+          }
           sceneRef.current?.receive(message)
           if (message.type === 'HARBOR_SNAPSHOT') {
             sceneOptions.current.onEquipment(message.payload.self.equipment)
@@ -93,6 +147,8 @@ export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, on
     connectionRef.current = connection
 
     function destroyGame() {
+      pendingBubbles.clear()
+      sceneReady = false
       connection.destroy()
       connectionRef.current = null
       sceneRef.current?.setConnected(false)
@@ -104,6 +160,11 @@ export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, on
 
     function handleReady() {
       if (disposed || failed) return
+      sceneReady = true
+      for (const [id, bubble] of pendingBubbles) {
+        sceneRef.current?.showChatBubble(id, bubble.body, bubble.expiresAt)
+      }
+      pendingBubbles.clear()
       setStatus('ready')
     }
 
@@ -197,7 +258,6 @@ export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, on
     }
   }
 
-  const ready = status === 'ready' && connectionStatus === 'connected'
   const canInteract = ready && inputEnabled && !loggingOut
   const showCanvas = status === 'ready' && connectionStatus !== 'left' && connectionStatus !== 'replaced'
 
