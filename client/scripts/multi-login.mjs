@@ -16,7 +16,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(`npm run dev:multi -- [--users 2] [--same-account] [--url http://localhost:5173]
-  --verify    실제 게임 소켓의 입장·이동·손인사·퇴장 및 연결 교체를 확인하고 종료
+  --verify    실제 게임 소켓의 입장·이동·보정·손인사·재접속·퇴장 및 연결 교체를 확인하고 종료
   --headless  --verify 실행 시 브라우저 창을 표시하지 않음`)
 } else {
   await run().catch((error) => {
@@ -58,14 +58,8 @@ async function run() {
         const cookie = (await context.cookies()).find((entry) => entry.name === 'JSESSIONID')
         assert(cookie?.httpOnly, 'HttpOnly 세션 쿠키가 필요합니다.')
 
-        const page = await context.newPage()
-        const sockets = observeHarborSockets(page)
-        await page.goto(origin.origin)
-        await waitForHarbor(page, name)
-        const socket = await waitFor(() => sockets.find((connection) => connection.received.some(
-          (message) => message.type === 'HARBOR_SNAPSHOT',
-        )), `${name}의 게임 소켓 입장 스냅샷을 기다리다 실패했습니다.`)
-        const user = { name, context, page, session, sessionId: cookie.value, socket, sockets }
+        const user = { name, context, session, sessionId: cookie.value, url: origin.origin }
+        await openHarborPage(user)
         users.push(user)
         if (values.verify && values['same-account'] && index === 0) user.finalPosition = await walk(user)
         console.log(`${name} (사용자 ID ${session.playerId}) 접속 완료`)
@@ -105,6 +99,43 @@ async function waitForHarbor(page, name) {
   await page.getByRole('main', { name: '코디버스 항구' }).waitFor()
   await page.getByText(`${name}님, 환영해요!`, { exact: true }).waitFor()
   await page.locator('.harbor-stage[data-connection="connected"] .harbor-canvas--ready canvas').waitFor()
+}
+
+async function openHarborPage(user) {
+  user.page = await user.context.newPage()
+  user.sockets = observeHarborSockets(user.page)
+  if (values.verify) await installVerificationControls(user.page)
+  await user.page.goto(user.url)
+  await waitForGameSocket(user, 0)
+}
+
+async function waitForGameSocket(user, start) {
+  user.socket = await waitFor(() => user.sockets.slice(start).find((socket) => !socket.closed && snapshot(socket)),
+    `${user.name}의 게임 소켓 입장 스냅샷을 기다리다 실패했습니다.`)
+  await waitForHarbor(user.page, user.name)
+}
+
+async function installVerificationControls(page) {
+  await page.addInitScript(() => {
+    const nativeSend = WebSocket.prototype.send
+    const control = { socket: null, corruptNextStop: false }
+    window.__harborVerification = control
+    // 실제 게임 연결에서만 검증용 잘못된 좌표를 한 번 전송한다.
+    WebSocket.prototype.send = function (data) {
+      if (new URL(this.url).pathname === '/ws/harbor') {
+        control.socket = this
+        if (control.corruptNextStop && typeof data === 'string') {
+          const message = JSON.parse(data)
+          if (message.type === 'MOVE' && !message.payload.moving) {
+            control.corruptNextStop = false
+            message.payload.x = -100
+            data = JSON.stringify(message)
+          }
+        }
+      }
+      return nativeSend.call(this, data)
+    }
+  })
 }
 
 function observeHarborSockets(page) {
@@ -167,7 +198,11 @@ async function walk(user) {
 
 async function verifyConnections(users) {
   for (const user of users) {
-    assert.equal(snapshot(user.socket)?.self.playerId, user.session.playerId, '스냅샷의 본인 ID가 일치해야 합니다.')
+    const state = snapshot(user.socket)
+    assert.equal(state.mapId, 'harbor')
+    assert.equal(state.self.playerId, user.session.playerId, '스냅샷의 본인 ID가 일치해야 합니다.')
+    assert(!state.players.some((player) => player.playerId === state.self.playerId))
+    assert.deepEqual(state.self.equipment, { hat: null, faceAccessory: null, handheld: null })
   }
 
   if (values['same-account']) {
@@ -186,6 +221,8 @@ async function verifyConnections(users) {
       await waitFor(() => previous.socket.closed, '교체된 소켓이 닫히지 않았습니다.')
       assert.equal((await readSession(previous.context)).playerId, newest.session.playerId)
       assert(!previous.sockets.some((socket) => !socket.closed), '교체된 창이 자동으로 다시 연결되었습니다.')
+      await logout(previous)
+      assert(!newest.socket.closed, '이전 로그인 종료가 새 활성 연결을 닫으면 안 됩니다.')
     }
     assert(!newest.socket.closed, '가장 최근 연결이 유지되어야 합니다.')
     await logout(newest)
@@ -193,29 +230,44 @@ async function verifyConnections(users) {
   }
 
   const [first, second, ...others] = users
-  assert(snapshot(second.socket).players.some((player) => player.playerId === first.session.playerId),
-    '두 번째 방문자의 스냅샷에 첫 번째 아바타가 있어야 합니다.')
-  await received(first.socket, 'PLAYER_JOINED', ({ player }) => player.playerId === second.session.playerId)
+  const peers = [second, ...others]
+  for (let index = 1; index < users.length; index += 1) {
+    const current = users[index]
+    for (const previous of users.slice(0, index)) {
+      assert(snapshot(current.socket).players.some((player) => player.playerId === previous.session.playerId))
+      await received(previous.socket, 'PLAYER_JOINED', ({ player }) => player.playerId === current.session.playerId)
+    }
+  }
+  const firstSpawn = snapshot(first.socket).self
+  const secondSpawn = snapshot(second.socket).self
+  assert.notDeepEqual([firstSpawn.x, firstSpawn.y], [secondSpawn.x, secondSpawn.y])
 
-  const moveStart = second.socket.received.length
+  const moveStarts = peers.map((peer) => peer.socket.received.length)
   const final = await walk(first)
-  await received(second.socket, 'PLAYER_MOVED', (payload) => payload.playerId === first.session.playerId &&
-    !payload.moving && Math.abs(payload.x - final.x) < 0.01 && Math.abs(payload.y - final.y) < 0.01, moveStart)
+  await Promise.all(peers.map((peer, index) => received(peer.socket, 'PLAYER_MOVED', (payload) =>
+    payload.playerId === first.session.playerId && !payload.moving && samePosition(payload, final), moveStarts[index])))
+
+  const accepted = await verifyCorrection(first, peers)
 
   // 기본 분산 시작점에서 광장 방향으로 조금 움직이면 상대와 손인사 거리 안에 있다.
   const firstWaveStart = first.socket.received.length
-  const secondWaveStart = second.socket.received.length
+  const waveStarts = peers.map((peer) => peer.socket.received.length)
   await first.page.keyboard.press('KeyF')
   await Promise.all([
     received(first.socket, 'WAVE', ({ playerId }) => playerId === first.session.playerId, firstWaveStart),
-    received(second.socket, 'WAVE', ({ playerId }) => playerId === first.session.playerId, secondWaveStart),
+    ...peers.flatMap((peer, index) => {
+      const position = snapshot(peer.socket).self
+      return Math.hypot(position.x - accepted.x, position.y - accepted.y) <= 128
+        ? [received(peer.socket, 'WAVE', ({ playerId }) => playerId === first.session.playerId, waveStarts[index])]
+        : []
+    }),
   ])
+
+  await verifyReconnect(first, peers, accepted)
 
   const beforeReload = first.sockets.length
   await first.page.reload()
-  await waitForHarbor(first.page, first.name)
-  first.socket = await waitFor(() => first.sockets.slice(beforeReload).find((socket) => snapshot(socket)),
-    '새로고침 후 게임 소켓을 연결하지 못했습니다.')
+  await waitForGameSocket(first, beforeReload)
   assert.equal((await readSession(first.context)).playerId, first.session.playerId)
 
   const beforeLeave = second.socket.received.length
@@ -225,9 +277,7 @@ async function verifyConnections(users) {
   assert.equal((await readSession(first.context)).playerId, first.session.playerId)
   const beforeRejoin = first.sockets.length
   await first.page.getByRole('button', { name: '다시 입장', exact: true }).click()
-  await waitForHarbor(first.page, first.name)
-  first.socket = await waitFor(() => first.sockets.slice(beforeRejoin).find((socket) => snapshot(socket)),
-    '명시적 퇴장 후 재입장에 실패했습니다.')
+  await waitForGameSocket(first, beforeRejoin)
 
   const beforeLogout = second.socket.received.length
   await logout(first)
@@ -237,6 +287,45 @@ async function verifyConnections(users) {
     assert(!user.socket.closed, `${user.name}의 게임 연결이 유지되어야 합니다.`)
   }
   await Promise.all([second, ...others].map(logout))
+}
+
+function samePosition(left, right) {
+  return Math.abs(left.x - right.x) < 0.01 && Math.abs(left.y - right.y) < 0.01
+}
+
+async function verifyCorrection(user, peers) {
+  const correctionStart = user.socket.received.length
+  const moveStarts = peers.map((peer) => peer.socket.received.length)
+  await user.page.evaluate(() => { window.__harborVerification.corruptNextStop = true })
+  const invalid = await walk(user)
+  assert.equal(invalid.x, -100, '검증용 좌표가 실제 게임 소켓으로 전송되어야 합니다.')
+  const { payload: correction } = await received(user.socket, 'POSITION_CORRECTED',
+    (payload) => payload.seq === invalid.seq, correctionStart)
+  assert(correction.x >= 0 && correction.y >= 0, '서버가 허용한 좌표로 보정해야 합니다.')
+  await Promise.all(peers.map((peer, index) => received(peer.socket, 'PLAYER_MOVED', (payload) =>
+    payload.playerId === user.session.playerId && !payload.moving && samePosition(payload, correction), moveStarts[index])))
+  return correction
+}
+
+async function verifyReconnect(user, peers, position) {
+  const previous = user.socket
+  const beforeReconnect = user.sockets.length
+  await user.page.evaluate(() => window.__harborVerification.socket.close())
+  await waitFor(() => previous.closed, '기존 소켓이 닫히지 않았습니다.')
+  await waitForGameSocket(user, beforeReconnect)
+  const resumed = snapshot(user.socket).self
+  assert(samePosition(resumed, position) && !resumed.moving, '5초 유예 안에서 마지막 위치를 복원해야 합니다.')
+
+  const leaveStarts = peers.map((peer) => peer.socket.received.length)
+  await user.page.close()
+  await Promise.all(peers.map((peer, index) => received(peer.socket, 'PLAYER_LEFT',
+    ({ playerId }) => playerId === user.session.playerId, leaveStarts[index])))
+  // 유예가 끝날 때까지 창을 닫아 자동 재접속을 막은 후 같은 HTTP 세션으로 다시 접속한다.
+  const joinStarts = peers.map((peer) => peer.socket.received.length)
+  await openHarborPage(user)
+  assert(!samePosition(snapshot(user.socket).self, resumed), '유예가 끝나면 부두에서 새로 입장해야 합니다.')
+  await Promise.all(peers.map((peer, index) => received(peer.socket, 'PLAYER_JOINED',
+    ({ player }) => player.playerId === user.session.playerId, joinStarts[index])))
 }
 
 async function logout(user) {

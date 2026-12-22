@@ -43,3 +43,10 @@ dependencies {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+tasks.named('processResources') {
+    from('../shared/maps') {
+        include 'harbor.json'
+        into 'maps'
+    }
+}
