@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpSession;
 import jakarta.servlet.http.HttpSessionBindingEvent;
 import jakarta.servlet.http.HttpSessionBindingListener;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Service;
 
@@ -32,7 +33,7 @@ public class LoginSessions {
     private final TaskScheduler scheduler;
     private final boolean secure;
 
-    public LoginSessions(Clock clock, TaskScheduler scheduler,
+    public LoginSessions(Clock clock, @Qualifier("sessionScheduler") TaskScheduler scheduler,
                          @Value("${server.servlet.session.cookie.secure}") boolean secure) {
         this.clock = clock;
         this.scheduler = scheduler;
@@ -67,6 +68,7 @@ public class LoginSessions {
     public interface Login {
         void subscribe(Consumer<EndReason> listener);
         void unsubscribe(Consumer<EndReason> listener);
+        EndReason endReason();
     }
 
     public Login verifiedLogin(HttpServletRequest request) {
@@ -178,6 +180,16 @@ public class LoginSessions {
         public void unsubscribe(Consumer<EndReason> listener) {
             synchronized (listeners) {
                 listeners.remove(listener);
+            }
+        }
+
+        @Override
+        public EndReason endReason() {
+            synchronized (listeners) {
+                if (ended != null) {
+                    return ended;
+                }
+                return clock.instant().isBefore(expiresAt) ? null : EndReason.EXPIRED;
             }
         }
 

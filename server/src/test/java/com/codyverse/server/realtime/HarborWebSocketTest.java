@@ -2,9 +2,11 @@ package com.codyverse.server.realtime;
 
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.auth.service.DiscordOAuth2UserService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
@@ -14,6 +16,7 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenRespon
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
 
 import java.net.CookieManager;
 import java.net.URI;
@@ -37,7 +40,6 @@ import static org.mockito.Mockito.*;
 class HarborWebSocketTest {
     private static final String ORIGIN = "https://web.example";
     private static final Instant START = Instant.parse("2026-12-01T00:00:00Z");
-    private static final String EXPIRED = "{\"type\":\"SESSION_EXPIRED\",\"payload\":{}}";
 
     @Value("${local.server.port}")
     private int port;
@@ -45,10 +47,14 @@ class HarborWebSocketTest {
     private Clock clock;
     @MockitoBean(name = "sessionScheduler")
     private ThreadPoolTaskScheduler scheduler;
+    @MockitoBean(name = "harborGraceScheduler")
+    private ThreadPoolTaskScheduler graceScheduler;
     @MockitoBean(name = "authorizationCodeTokenClient")
     private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokens;
     @MockitoBean
     private DiscordOAuth2UserService profiles;
+    @Autowired
+    private HarborWebSocketHandler handler;
 
     private final BlockingQueue<Runnable> timers = new LinkedBlockingQueue<>();
 
@@ -59,9 +65,19 @@ class HarborWebSocketTest {
             timers.add(call.getArgument(0));
             return mock(ScheduledFuture.class);
         });
+        when(graceScheduler.schedule(any(Runnable.class), any(Instant.class))).thenAnswer(call -> {
+            timers.add(call.getArgument(0));
+            return mock(ScheduledFuture.class);
+        });
         when(tokens.getTokenResponse(any())).thenReturn(OAuth2AccessTokenResponse.withToken("test")
                 .tokenType(OAuth2AccessToken.TokenType.BEARER).expiresIn(3600).build());
-        when(profiles.loadUser(any())).thenReturn(new CodyversePrincipal(42, "항구"));
+        when(profiles.loadUser(any())).thenReturn(new CodyversePrincipal(42, "항구"),
+                new CodyversePrincipal(43, "산책자"));
+    }
+
+    @AfterEach
+    void clearHarbor() {
+        handler.shutdown();
     }
 
     @Test
@@ -82,12 +98,18 @@ class HarborWebSocketTest {
             login(first);
             login(second);
             var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
             var b = connect(first);
-            var other = connect(second);
-            post(first, "/logout");
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("SESSION_REPLACED");
             a.expect("closed");
+            var other = connect(second);
+            other.expectType("HARBOR_SNAPSHOT");
+            b.expectType("PLAYER_JOINED");
+            post(first, "/logout");
             b.expect("closed");
-            assertThat(other.events).isEmpty();
+            assertThat(other.expectType("PLAYER_LEFT").path("playerId").asString()).isEqualTo("42");
+            assertThat(get(second, "/api/session").statusCode()).isEqualTo(200);
             post(second, "/logout");
             other.expect("closed");
         }
@@ -98,11 +120,12 @@ class HarborWebSocketTest {
         try (var client = client()) {
             login(client);
             var socket = connect(client);
+            socket.expectType("HARBOR_SNAPSHOT");
             hour(7);
             socket.connection.sendPing(ByteBuffer.wrap(new byte[]{1})).get(5, TimeUnit.SECONDS);
             socket.expect("pong");
             fire(8);
-            socket.expect(EXPIRED);
+            socket.expectType("SESSION_EXPIRED");
             socket.expect("closed");
         }
     }
@@ -112,6 +135,7 @@ class HarborWebSocketTest {
         try (var client = client()) {
             login(client);
             var socket = connect(client);
+            socket.expectType("HARBOR_SNAPSHOT");
             for (int activity : new int[]{7, 14, 21}) {
                 hour(activity);
                 post(client, "/api/session/activity");
@@ -120,9 +144,211 @@ class HarborWebSocketTest {
             }
             verify(scheduler).schedule(any(Runnable.class), eq(START.plus(24, ChronoUnit.HOURS)));
             fire(24);
-            socket.expect(EXPIRED);
+            socket.expectType("SESSION_EXPIRED");
             socket.expect("closed");
         }
+    }
+
+    @Test
+    void joinsMovesCorrectsAndWavesUsingAuthenticatedIdentity() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            var a = connect(first);
+            JsonNode snapshot = a.expectType("HARBOR_SNAPSHOT");
+            JsonNode self = snapshot.path("self");
+            assertThat(snapshot.path("players").size()).isZero();
+            assertThat(self.path("playerId").asString()).isEqualTo("42");
+            assertThat(self.path("equipment").path("hat").isNull()).isTrue();
+            assertThat(self.path("equipment").path("faceAccessory").isNull()).isTrue();
+            assertThat(self.path("equipment").path("handheld").isNull()).isTrue();
+            var b = connect(second);
+            JsonNode otherSnapshot = b.expectType("HARBOR_SNAPSHOT");
+            assertThat(otherSnapshot.path("players").get(0)).isEqualTo(self);
+            assertThat(otherSnapshot.path("self").path("x").asDouble()).isNotEqualTo(self.path("x").asDouble());
+            a.expectType("PLAYER_JOINED");
+
+            double x = self.path("x").asDouble();
+            double y = self.path("y").asDouble() - 8;
+            when(clock.instant()).thenReturn(START.plusMillis(100));
+            a.send(move(x, y, true, 1));
+            JsonNode moved = b.expectType("PLAYER_MOVED");
+            assertThat(moved.path("playerId").asString()).isEqualTo("42");
+            assertThat(moved.path("y").asDouble()).isEqualTo(y);
+            a.send(move(x, y - 100, true, 2));
+            JsonNode correction = a.expectType("POSITION_CORRECTED");
+            assertThat(correction.path("seq").asLong()).isEqualTo(2);
+            assertThat(correction.path("y").asDouble()).isEqualTo(y);
+            a.send(move(x, y, false, 1));
+            a.send(move(x, y, false, 3));
+            assertThat(b.expectType("PLAYER_MOVED").path("moving").asBoolean()).isFalse();
+            a.send("{invalid");
+            assertThat(a.expectType("ERROR").path("code").asString()).isEqualTo("INVALID_MESSAGE");
+            a.send("{\"type\":\"WAVE\",\"payload\":{}}");
+            assertThat(a.expectType("WAVE").path("playerId").asString()).isEqualTo("42");
+            assertThat(b.expectType("WAVE").path("playerId").asString()).isEqualTo("42");
+            a.send("{\"type\":\"LEAVE\",\"payload\":{}}");
+            a.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            assertThat(get(first, "/api/session").statusCode()).isEqualTo(200);
+            post(first, "/logout");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    @Test
+    void reconnectsBeforeDeadlineAndIgnoresOldGraceTimer() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            timers.clear();
+            var a = connect(first);
+            JsonNode self = a.expectType("HARBOR_SNAPSHOT").path("self");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            double x = self.path("x").asDouble();
+            double y = self.path("y").asDouble() - 8;
+            when(clock.instant()).thenReturn(START.plusMillis(100));
+            a.send(move(x, y, true, 1));
+            b.expectType("PLAYER_MOVED");
+            a.connection.abort();
+            assertThat(b.expectType("PLAYER_MOVED").path("moving").asBoolean()).isFalse();
+            Runnable staleTimer = timers.poll(5, TimeUnit.SECONDS);
+            assertThat(staleTimer).isNotNull();
+            when(clock.instant()).thenReturn(START.plusSeconds(4));
+            var resumed = connect(first);
+            JsonNode resumedSelf = resumed.expectType("HARBOR_SNAPSHOT").path("self");
+            assertThat(resumedSelf.path("y").asDouble()).isEqualTo(y);
+            assertThat(resumedSelf.path("moving").asBoolean()).isFalse();
+            when(clock.instant()).thenReturn(START.plusSeconds(6));
+            staleTimer.run();
+            resumed.send(move(x, y, false, 0));
+            b.expectType("PLAYER_MOVED");
+            post(first, "/logout");
+            resumed.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    @Test
+    void expiresGraceAtFiveSecondsEvenWhenTimerHasNotRun() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            timers.clear();
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            a.connection.abort();
+            Runnable timer = timers.poll(5, TimeUnit.SECONDS);
+            assertThat(timer).isNotNull();
+            when(clock.instant()).thenReturn(START.plusSeconds(5));
+            var fresh = connect(first);
+            fresh.expectType("HARBOR_SNAPSHOT");
+            b.expectType("PLAYER_LEFT");
+            b.expectType("PLAYER_JOINED");
+            timer.run();
+            post(first, "/logout");
+            fresh.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    @Test
+    void logoutDuringGraceRemovesAvatarImmediately() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            timers.clear();
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            a.connection.abort();
+            Runnable timer = timers.poll(5, TimeUnit.SECONDS);
+            assertThat(timer).isNotNull();
+            post(first, "/logout");
+            b.expectType("PLAYER_LEFT");
+            when(clock.instant()).thenReturn(START.plusSeconds(5));
+            timer.run();
+            b.send("{\"type\":\"WAVE\",\"payload\":{}}");
+            b.expectType("WAVE");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    @Test
+    void graceTimerRemovesAvatarWithoutAnotherConnection() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            timers.clear();
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            a.connection.abort();
+            Runnable timer = timers.poll(5, TimeUnit.SECONDS);
+            assertThat(timer).isNotNull();
+            when(clock.instant()).thenReturn(START.plusSeconds(5));
+            timer.run();
+            assertThat(b.expectType("PLAYER_LEFT").path("playerId").asString()).isEqualTo("42");
+            assertThat(get(first, "/api/session").statusCode()).isEqualTo(200);
+            post(first, "/logout");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    @Test
+    void newLoginDuringGraceGetsFreshEntryAndOldLoginCannotRemoveIt() throws Exception {
+        when(profiles.loadUser(any())).thenReturn(new CodyversePrincipal(42, "항구"),
+                new CodyversePrincipal(42, "항구"), new CodyversePrincipal(43, "산책자"));
+        try (var first = client(); var replacement = client(); var observer = client()) {
+            login(first);
+            login(replacement);
+            login(observer);
+            timers.clear();
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(observer);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            a.connection.abort();
+            Runnable timer = timers.poll(5, TimeUnit.SECONDS);
+            assertThat(timer).isNotNull();
+            var fresh = connect(replacement);
+            fresh.expectType("HARBOR_SNAPSHOT");
+            b.expectType("PLAYER_LEFT");
+            b.expectType("PLAYER_JOINED");
+            post(first, "/logout");
+            when(clock.instant()).thenReturn(START.plusSeconds(5));
+            timer.run();
+            fresh.send("{\"type\":\"WAVE\",\"payload\":{}}");
+            fresh.expectType("WAVE");
+            assertThat(b.expectType("WAVE").path("playerId").asString()).isEqualTo("42");
+            post(replacement, "/logout");
+            fresh.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            post(observer, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    private String move(double x, double y, boolean moving, long seq) {
+        return new ObjectMapper().writeValueAsString(java.util.Map.of("type", "MOVE", "payload", java.util.Map.of(
+                "x", x, "y", y, "direction", "UP", "moving", moving, "seq", seq)));
     }
 
     private void hour(int hour) {
@@ -184,6 +410,7 @@ class HarborWebSocketTest {
     private static class Listener implements WebSocket.Listener {
         WebSocket connection;
         final BlockingQueue<String> events = new LinkedBlockingQueue<>();
+        private final StringBuilder text = new StringBuilder();
 
         @Override
         public CompletionStage<?> onPong(WebSocket socket, ByteBuffer data) {
@@ -194,7 +421,11 @@ class HarborWebSocketTest {
 
         @Override
         public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
-            events.add(data.toString());
+            text.append(data);
+            if (last) {
+                events.add(text.toString());
+                text.setLength(0);
+            }
             socket.request(1);
             return null;
         }
@@ -207,6 +438,18 @@ class HarborWebSocketTest {
 
         void expect(String event) throws InterruptedException {
             assertThat(events.poll(5, TimeUnit.SECONDS)).isEqualTo(event);
+        }
+
+        JsonNode expectType(String type) throws InterruptedException {
+            String event = events.poll(5, TimeUnit.SECONDS);
+            assertThat(event).isNotNull();
+            JsonNode parsed = new ObjectMapper().readTree(event);
+            assertThat(parsed.path("type").asString()).isEqualTo(type);
+            return parsed.path("payload");
+        }
+
+        void send(String message) throws Exception {
+            connection.sendText(message, true).get(5, TimeUnit.SECONDS);
         }
     }
 }
