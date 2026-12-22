@@ -55,8 +55,8 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 ### 아바타 코디
 
 - 첫 아이템은 공용 아이템 9개를 Flyway로 등록한다. 항목과 ID는 [ERD의 초기 아이템](erd.md#초기-아이템)을 따른다. `slotType`의 값은 `HAT`, `FACE_ACCESSORY`, `HANDHELD`다. 웹은 각 ID에 해당하는 스프라이트를 연결한다.
-- 웹은 세 슬롯을 모두 보내며, 비운 슬롯에는 `null`을 넣는다. 예를 들어 `{"hat":"hat_sailor","faceAccessory":null,"handheld":null}`로 보낸다. Spring은 아이템 존재 여부와 슬롯을 검증한 뒤 한 트랜잭션에서 저장한다. 실패하면 이전 상태를 유지하고, 저장 성공 후 같은 항구에 변경 이벤트를 전달한다.
-- 초기 입장 응답과 WebSocket 접속자 정보에서도 같은 `equipment` 객체를 사용한다. 저장 기록이 없는 사용자는 세 필드가 모두 `null`이다.
+- 웹은 `hat`, `faceAccessory`, `handheld` 세 필드를 모두 명시하며, 각 값은 아이템 ID 문자열 또는 `null`이다. 필드 누락·추가 필드·다른 JSON 타입은 `400 INVALID_REQUEST`, 존재하지 않는 아이템 ID·빈 문자열·슬롯 불일치는 `400 INVALID_EQUIPMENT`로 응답한다. 비운 슬롯에는 `null`을 넣는다. 예를 들어 `{"hat":"hat_sailor","faceAccessory":null,"handheld":null}`로 보낸다. Spring은 아이템 존재 여부와 슬롯을 검증한 뒤 한 트랜잭션에서 저장한다. 실패하면 이전 상태를 유지하고, 저장 성공 후 같은 항구에 변경 이벤트를 전달한다.
+- 초기 입장 응답과 WebSocket 접속자 정보에서도 같은 `equipment` 객체를 사용한다. 저장 기록이 없는 사용자는 세 필드가 모두 `null`이다. 저장 응답 및 실시간 변경 이벤트에서도 빈 슬롯 필드를 생략하지 않는다. 실시간 입장과 재접속 시 최신 DB 값을 읽어 스냅샷에 포함하며, 재접속 유예 중에 저장된 코디도 해당 아바타에 반영한다.
 
 ### 오늘의 질문과 답변
 

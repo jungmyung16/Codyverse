@@ -58,6 +58,10 @@ server/src/main/java/com/codyverse/server/
 
 스키마 변경과 초기 아이템 등록은 `server/src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리한다. 저장이 커밋되면 `realtime`을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 저장에 실패하면 기존 착용 상태를 유지한다.
 
+- `AvatarEquipmentService.getEquipment(playerId)`는 DB에서 사용자별 장착 상태를 읽어 공용 `Equipment` DTO로 반환한다. WebSocket 입장과 재접속에서 이 조회 서비스를 사용하고 `HarborPlayer`도 같은 DTO를 사용한다. P1의 HTTP 입장 응답에도 이 조회 경로를 연결한다.
+- `AvatarEquipmentService.saveEquipment`는 사용자 행을 쓰기 잠금으로 획득하고 세 슬롯을 한 트랜잭션에서 검증·저장한다. `TransactionTemplate`의 트랜잭션 완료 및 DB 연결 반환 후 `AvatarEquipmentSaved` 이벤트를 발행한다.
+- `HarborWebSocketHandler`는 `AvatarEquipmentSaved`를 받으면 기존 플레이어 상태 잠금에서 커밋된 최신 코디를 읽어 활성 또는 재접속 유예 중인 아바타의 상태를 갱신하고 `HarborConnection`의 기존 전송 대기열을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 해당 아바타가 없는 경우 다음 입장 시 저장된 코디를 읽는다.
+
 ## 공용 맵과 실시간 상태 구현
 
 - 서버 Gradle의 `processResources`가 `shared/maps/harbor.json`을 클래스패스의 `maps/harbor.json`으로 포함한다. `HarborMap`은 애플리케이션 시작 시 해당 원본을 읽고 대표점, 분산 시작점, 충돌 사각형, 월드 크기를 제공한다. 서버 P1의 HTTP 입장 API에서도 이 맵 모델을 재사용하도록 협의한다.

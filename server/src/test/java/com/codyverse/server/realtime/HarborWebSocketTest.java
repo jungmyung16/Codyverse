@@ -2,6 +2,9 @@ package com.codyverse.server.realtime;
 
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.auth.service.DiscordOAuth2UserService;
+import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.event.AvatarEquipmentSaved;
+import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -53,6 +56,8 @@ class HarborWebSocketTest {
     private OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> tokens;
     @MockitoBean
     private DiscordOAuth2UserService profiles;
+    @MockitoBean
+    private AvatarEquipmentService equipment;
     @Autowired
     private HarborWebSocketHandler handler;
 
@@ -73,6 +78,7 @@ class HarborWebSocketTest {
                 .tokenType(OAuth2AccessToken.TokenType.BEARER).expiresIn(3600).build());
         when(profiles.loadUser(any())).thenReturn(new CodyversePrincipal(42, "항구"),
                 new CodyversePrincipal(43, "산책자"));
+        when(equipment.getEquipment(anyLong())).thenReturn(Equipment.EMPTY);
     }
 
     @AfterEach
@@ -218,10 +224,16 @@ class HarborWebSocketTest {
             Runnable staleTimer = timers.poll(5, TimeUnit.SECONDS);
             assertThat(staleTimer).isNotNull();
             when(clock.instant()).thenReturn(START.plusSeconds(4));
+            when(equipment.getEquipment(42L)).thenReturn(new Equipment("hat_sailor", null, null));
+            handler.equipmentSaved(new AvatarEquipmentSaved(42L));
+            JsonNode changed = b.expectType("EQUIPMENT_CHANGED");
+            assertThat(changed.path("playerId").asString()).isEqualTo("42");
+            assertThat(changed.path("equipment").path("hat").asString()).isEqualTo("hat_sailor");
             var resumed = connect(first);
             JsonNode resumedSelf = resumed.expectType("HARBOR_SNAPSHOT").path("self");
             assertThat(resumedSelf.path("y").asDouble()).isEqualTo(y);
             assertThat(resumedSelf.path("moving").asBoolean()).isFalse();
+            assertThat(resumedSelf.path("equipment").path("hat").asString()).isEqualTo("hat_sailor");
             when(clock.instant()).thenReturn(START.plusSeconds(6));
             staleTimer.run();
             resumed.send(move(x, y, false, 0));

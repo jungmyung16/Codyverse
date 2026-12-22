@@ -1,5 +1,6 @@
 package com.codyverse.server.harbor;
 
+import com.codyverse.server.avatar.dto.Equipment;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 
@@ -23,7 +24,7 @@ class HarborMapTest {
             var spawn = map.chooseSpawn(players);
             assertThat(spawn).isEqualTo(map.spawns().get(i));
             players.add(new HarborPlayer(Integer.toString(i), "산책자", spawn.x(), spawn.y(), spawn.direction(),
-                    false, HarborPlayer.Equipment.EMPTY));
+                    false, Equipment.EMPTY));
         }
         assertThat(map.chooseSpawn(players)).isEqualTo(map.spawns().getFirst());
         players.removeFirst();
@@ -45,7 +46,7 @@ class HarborMapTest {
 
     @Test
     void waveIncludesBoundaryButExcludesFartherPlayers() {
-        var sender = new HarborPlayer("1", "발신자", 100, 100, Direction.UP, false, HarborPlayer.Equipment.EMPTY);
+        var sender = new HarborPlayer("1", "발신자", 100, 100, Direction.UP, false, Equipment.EMPTY);
         assertThat(sender.within(sender.at(228, 100, Direction.UP, false), 128)).isTrue();
         assertThat(sender.within(sender.at(228.01, 100, Direction.UP, false), 128)).isFalse();
         assertThat(sender.within(sender.at(196, 196, Direction.UP, false), 128)).isFalse();

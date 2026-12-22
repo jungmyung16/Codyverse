@@ -3,12 +3,16 @@ package com.codyverse.server.realtime;
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.auth.session.LoginSessions.EndReason;
 import com.codyverse.server.auth.session.LoginSessions.Login;
+import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.event.AvatarEquipmentSaved;
+import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import com.codyverse.server.harbor.Direction;
 import com.codyverse.server.harbor.HarborMap;
 import com.codyverse.server.harbor.HarborPlayer;
 import com.codyverse.server.harbor.MovementBudget;
 import jakarta.annotation.PreDestroy;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -40,14 +44,17 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     private final ObjectMapper json;
     private final Clock clock;
     private final TaskScheduler scheduler;
+    private final AvatarEquipmentService equipment;
     private final Map<Long, Participant> players = new LinkedHashMap<>();
 
     HarborWebSocketHandler(HarborMap map, ObjectMapper json, Clock clock,
-                           @Qualifier("harborGraceScheduler") TaskScheduler scheduler) {
+                           @Qualifier("harborGraceScheduler") TaskScheduler scheduler,
+                           AvatarEquipmentService equipment) {
         this.map = map;
         this.json = json;
         this.clock = clock;
         this.scheduler = scheduler;
+        this.equipment = equipment;
     }
 
     @Override
@@ -83,6 +90,19 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
 
     private void enter(HarborConnection connection) {
         Instant now = clock.instant();
+        long id = connection.principal.playerId();
+        Equipment saved = equipment.getEquipment(id);
+        // DB 조회 중에 로그인이나 소켓이 종료되면 기존 아바타를 교체하지 않는다.
+        EndReason reason = connection.login.endReason();
+        if (reason != null) {
+            endLogin(connection, reason);
+            return;
+        }
+        if (!connection.socket.isOpen()) {
+            retireConnection(connection);
+            connection.abort(CloseStatus.NORMAL);
+            return;
+        }
         // 예약 작업이 늦게 실행되어도 유예가 지난 아바타는 입장 목록에 포함하지 않는다.
         for (Participant participant : List.copyOf(players.values())) {
             if (participant.deadline != null && !now.isBefore(participant.deadline)) {
@@ -90,7 +110,6 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
             }
         }
 
-        long id = connection.principal.playerId();
         Participant previous = players.get(id);
         if (previous != null && previous.deadline != null && previous.connection.login != connection.login) {
             remove(previous, true);
@@ -101,9 +120,10 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
         if (previous == null) {
             HarborMap.Spawn spawn = map.chooseSpawn(players.values().stream().map(p -> p.player).toList());
             player = new HarborPlayer(connection.principal.getName(), connection.principal.displayName(),
-                    spawn.x(), spawn.y(), spawn.direction(), false, HarborPlayer.Equipment.EMPTY);
+                    spawn.x(), spawn.y(), spawn.direction(), false, saved);
         } else {
-            player = previous.player.at(previous.player.x(), previous.player.y(), previous.player.direction(), false);
+            player = previous.player.at(previous.player.x(), previous.player.y(), previous.player.direction(), false)
+                    .withEquipment(saved);
             remove(previous, false);
             if (previous.deadline == null) {
                 previous.connection.finish(event("SESSION_REPLACED", Map.of()), CloseStatus.NORMAL);
@@ -116,9 +136,29 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
         connection.send(event("HARBOR_SNAPSHOT", Map.of("mapId", map.mapId(), "self", player, "players", others)));
         if (previous == null) {
             broadcastExcept(participant, event("PLAYER_JOINED", Map.of("player", player)));
-        } else if (previous.player.moving()) {
-            broadcastExcept(participant, moved(player));
+        } else {
+            if (previous.player.moving()) {
+                broadcastExcept(participant, moved(player));
+            }
+            if (!previous.player.equipment().equals(saved)) {
+                broadcastExcept(participant, equipmentChanged(player));
+            }
         }
+    }
+
+    @EventListener
+    synchronized void equipmentSaved(AvatarEquipmentSaved event) {
+        Participant participant = players.get(event.playerId());
+        if (participant == null) {
+            return;
+        }
+        if (participant.deadline != null && !clock.instant().isBefore(participant.deadline)) {
+            remove(participant, true);
+            return;
+        }
+        // 저장 이벤트가 서로 다른 순서로 도착해도 커밋된 최신 코디를 반영한다.
+        participant.player = participant.player.withEquipment(equipment.getEquipment(event.playerId()));
+        broadcastExcept(null, equipmentChanged(participant.player));
     }
 
     @Override
@@ -307,6 +347,10 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     private TextMessage moved(HarborPlayer player) {
         return event("PLAYER_MOVED", Map.of("playerId", player.playerId(), "x", player.x(), "y", player.y(),
                 "direction", player.direction(), "moving", player.moving()));
+    }
+
+    private TextMessage equipmentChanged(HarborPlayer player) {
+        return event("EQUIPMENT_CHANGED", Map.of("playerId", player.playerId(), "equipment", player.equipment()));
     }
 
     private void invalidMessage(HarborConnection connection) {
