@@ -3,6 +3,7 @@ import type { ChatChannel, ChatMessage, ChatRequest, HarborError } from '../../n
 
 const CHAT_HISTORY_LIMIT = 50
 const RESPONSE_TIMEOUT_MS = 10_000
+const MAX_CHAT_BODY_LENGTH = 200
 
 export interface ChatEntry extends ChatMessage {
   sequence: number
@@ -115,6 +116,10 @@ export function useHarborChat(playerId: string) {
   function send(sendRequest: (request: ChatRequest) => boolean) {
     const body = draft.trim()
     if (!body || pending.current || performance.now() < retryAt.current) return
+    if (Array.from(body).length > MAX_CHAT_BODY_LENGTH) {
+      setNotice('채팅은 200자 이하로 작성해 주세요.')
+      return
+    }
 
     const requestId = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-')
     const request: ChatRequest = { channel, body, requestId }

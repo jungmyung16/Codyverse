@@ -6,6 +6,8 @@ import com.codyverse.server.auth.session.LoginSessions.Login;
 import com.codyverse.server.avatar.dto.Equipment;
 import com.codyverse.server.avatar.event.AvatarEquipmentSaved;
 import com.codyverse.server.avatar.service.AvatarEquipmentService;
+import com.codyverse.server.chat.ChatChannel;
+import com.codyverse.server.chat.ChatRateLimiter;
 import com.codyverse.server.harbor.Direction;
 import com.codyverse.server.harbor.HarborMap;
 import com.codyverse.server.harbor.HarborPlayer;
@@ -38,7 +40,9 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     private static final String CONNECTION = HarborConnection.class.getName();
     private static final Duration GRACE = Duration.ofSeconds(5);
     private static final long MAX_SEQUENCE = 9_007_199_254_740_991L;
-    private static final double WAVE_RADIUS = 128;
+    private static final double NEARBY_RADIUS = 128;
+    private static final int MAX_CHAT_BODY_LENGTH = 200;
+    private static final int MAX_REQUEST_ID_LENGTH = 128;
 
     private final HarborMap map;
     private final ObjectMapper json;
@@ -46,6 +50,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     private final TaskScheduler scheduler;
     private final AvatarEquipmentService equipment;
     private final Map<Long, Participant> players = new LinkedHashMap<>();
+    private final ChatRateLimiter chatRateLimiter = new ChatRateLimiter();
 
     HarborWebSocketHandler(HarborMap map, ObjectMapper json, Clock clock,
                            @Qualifier("harborGraceScheduler") TaskScheduler scheduler,
@@ -168,7 +173,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         Participant participant = current(connection);
-        if (participant == null || participant.deadline != null || connection.isClosing()) {
+        if (participant == null || participant.deadline != null || connection.isClosing() || !socket.isOpen()) {
             return;
         }
         EndReason reason = connection.login.endReason();
@@ -187,6 +192,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
                     require(payload.isEmpty());
                     wave(participant);
                 }
+                case "CHAT_SEND" -> chat(participant, payload);
                 case "LEAVE" -> {
                     require(payload.isEmpty());
                     remove(participant, true);
@@ -231,10 +237,103 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     private void wave(Participant sender) {
         TextMessage wave = event("WAVE", Map.of("playerId", sender.player.playerId()));
         for (Participant participant : players.values()) {
-            if (participant.deadline == null && sender.player.within(participant.player, WAVE_RADIUS)) {
+            if (participant.deadline == null && sender.player.within(participant.player, NEARBY_RADIUS)) {
                 participant.connection.send(wave);
             }
         }
+    }
+
+    private void chat(Participant sender, JsonNode payload) {
+        HarborConnection connection = sender.connection;
+        String requestId = chatRequestId(payload.path("requestId"));
+        JsonNode channelNode = payload.path("channel");
+        JsonNode bodyNode = payload.path("body");
+        if (requestId == null || !channelNode.isString() || !bodyNode.isString()) {
+            invalidChatMessage(connection, requestId, "채팅 메시지 형식을 확인해 주세요.");
+            return;
+        }
+
+        ChatChannel channel;
+        try {
+            channel = ChatChannel.valueOf(channelNode.asString());
+        } catch (IllegalArgumentException ex) {
+            invalidChatMessage(connection, requestId, "채팅 모드를 확인해 주세요.");
+            return;
+        }
+        String rawBody = bodyNode.asString();
+        String body = stripChatWhitespace(rawBody);
+        if (body.isEmpty() || body.codePointCount(0, body.length()) > MAX_CHAT_BODY_LENGTH
+                || !isSingleLineText(rawBody)) {
+            invalidChatMessage(connection, requestId, "채팅은 줄바꿈 없이 1~200자로 작성해 주세요.");
+            return;
+        }
+
+        Instant now = clock.instant();
+        long retryAfterMs = chatRateLimiter.accept(connection.principal.playerId(), now);
+        if (retryAfterMs > 0) {
+            connection.send(event("ERROR", Map.of(
+                    "code", "CHAT_RATE_LIMITED", "message", "채팅이 너무 빨라요. 잠시 뒤 다시 보내 주세요.",
+                    "requestId", requestId, "retryAfterMs", retryAfterMs)));
+            return;
+        }
+
+        Map<String, Object> message = Map.of("playerId", connection.principal.getName(),
+                "displayName", connection.principal.displayName(), "channel", channel.name(),
+                "body", body, "sentAt", now.toString());
+        var echo = new LinkedHashMap<>(message);
+        echo.put("requestId", requestId);
+        connection.send(event("CHAT_MESSAGE", echo));
+
+        TextMessage chatMessage = event("CHAT_MESSAGE", message);
+        for (Participant recipient : players.values()) {
+            if (recipient != sender && recipient.deadline == null && !recipient.connection.isClosing()
+                    && recipient.connection.socket.isOpen() && recipient.connection.login.endReason() == null
+                    && (channel == ChatChannel.GLOBAL || sender.player.within(recipient.player, NEARBY_RADIUS))) {
+                recipient.connection.send(chatMessage);
+            }
+        }
+    }
+
+    private static String chatRequestId(JsonNode node) {
+        if (!node.isString()) {
+            return null;
+        }
+        String value = node.asString();
+        return value.codePointCount(0, value.length()) <= MAX_REQUEST_ID_LENGTH
+                && isSingleLineText(value) && !stripChatWhitespace(value).isEmpty() ? value : null;
+    }
+
+    private static boolean isSingleLineText(String value) {
+        return value.codePoints().noneMatch(cp -> Character.isISOControl(cp) || cp == 0x2028 || cp == 0x2029
+                || (cp >= Character.MIN_SURROGATE && cp <= Character.MAX_SURROGATE));
+    }
+
+    private static String stripChatWhitespace(String value) {
+        int start = 0;
+        int end = value.length();
+        while (start < end) {
+            int cp = value.codePointAt(start);
+            if (!Character.isSpaceChar(cp) && cp != 0xfeff) {
+                break;
+            }
+            start += Character.charCount(cp);
+        }
+        while (end > start) {
+            int cp = value.codePointBefore(end);
+            if (!Character.isSpaceChar(cp) && cp != 0xfeff) {
+                break;
+            }
+            end -= Character.charCount(cp);
+        }
+        return value.substring(start, end);
+    }
+
+    private void invalidChatMessage(HarborConnection connection, String requestId, String message) {
+        if (requestId == null) {
+            invalidMessage(connection);
+            return;
+        }
+        connection.send(event("ERROR", Map.of("code", "INVALID_MESSAGE", "message", message, "requestId", requestId)));
     }
 
     @Override
@@ -377,6 +476,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
             remove(participant, false);
             participant.connection.abort(CloseStatus.GOING_AWAY);
         }
+        chatRateLimiter.clear();
     }
 
     private record Event(String type, Object payload) {}
