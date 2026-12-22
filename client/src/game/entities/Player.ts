@@ -1,15 +1,14 @@
 import type * as Phaser from 'phaser'
 import { moveWithCollisions } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize, Position } from '../systems/harborCollision'
+import { DIRECTIONS, FRAMES_PER_DIRECTION, PLAYER_FRAME_SIZE, PLAYER_GROUND, PLAYER_TEXTURE } from '../systems/avatarEquipment'
+import type { Direction } from '../systems/avatarEquipment'
+import { AvatarAppearance } from './AvatarAppearance'
+import type { Equipment } from '../../features/avatar/equipment'
 
-export const PLAYER_TEXTURE = 'harbor-spirit'
-export const PLAYER_FRAME_SIZE = 32
+export { PLAYER_TEXTURE, PLAYER_FRAME_SIZE }
+export type { Direction }
 
-// 항구 정령 스프라이트 시트의 방향별 행은 DOWN, LEFT, RIGHT, UP 순서다.
-const DIRECTIONS = ['DOWN', 'LEFT', 'RIGHT', 'UP'] as const
-export type Direction = (typeof DIRECTIONS)[number]
-
-const FRAMES_PER_DIRECTION = 10
 const MOVEMENT_SPEED = 80
 
 export function isDirection(value: unknown): value is Direction {
@@ -23,6 +22,7 @@ export interface PlayerSpawn extends Position {
 export class Player {
   readonly sprite: Phaser.GameObjects.Sprite
   private readonly nameLabel: Phaser.GameObjects.Text
+  private readonly appearance: AvatarAppearance
   private direction: Direction
   private moving = false
 
@@ -31,10 +31,16 @@ export class Player {
     this.createAnimations(scene)
 
     this.sprite = scene.add.sprite(spawn.x, spawn.y, PLAYER_TEXTURE)
-      .setOrigin(16 / PLAYER_FRAME_SIZE, 31 / PLAYER_FRAME_SIZE)
+      .setOrigin(PLAYER_GROUND[0] / PLAYER_FRAME_SIZE, PLAYER_GROUND[1] / PLAYER_FRAME_SIZE)
       .setDepth(spawn.y)
+      .setVisible(false)
 
-    this.nameLabel = scene.add.text(spawn.x, spawn.y - 34, displayName, {
+    this.appearance = new AvatarAppearance(scene, spawn.x, spawn.y)
+    this.sprite.on('animationstart', this.syncAppearance)
+    this.sprite.on('animationupdate', this.syncAppearance)
+    this.sprite.once('destroy', () => this.appearance.destroy())
+
+    this.nameLabel = scene.add.text(spawn.x, spawn.y - 43, displayName, {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '10px',
       color: '#fff1ce',
@@ -76,6 +82,14 @@ export class Player {
     this.nameLabel.setText(displayName)
   }
 
+  setEquipment(equipment: Equipment) {
+    this.appearance.setEquipment(equipment, Number(this.sprite.frame.name))
+  }
+
+  private syncAppearance = () => {
+    this.appearance.setFrame(Number(this.sprite.frame.name))
+  }
+
   setNameResolution(zoom: number) {
     if (this.nameLabel.style.resolution !== zoom) {
       this.nameLabel.setResolution(zoom)
@@ -107,7 +121,8 @@ export class Player {
     this.moving = previous.x !== next.x || previous.y !== next.y
     if (this.moving) {
       this.sprite.setPosition(next.x, next.y).setDepth(next.y)
-      this.nameLabel.setPosition(next.x, next.y - 34)
+      this.appearance.setPosition(next.x, next.y)
+      this.nameLabel.setPosition(next.x, next.y - 43)
     }
 
     this.playAnimation()
@@ -115,5 +130,6 @@ export class Player {
 
   private playAnimation() {
     this.sprite.play(`${PLAYER_TEXTURE}-${this.direction}-${this.moving ? 'walk' : 'idle'}`, true)
+    this.syncAppearance()
   }
 }

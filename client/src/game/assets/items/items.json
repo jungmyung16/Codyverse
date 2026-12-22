@@ -1,0 +1,71 @@
+{
+  "frameWidth": 48,
+  "frameHeight": 48,
+  "origin": [
+    24,
+    24
+  ],
+  "directions": [
+    "down",
+    "left",
+    "right",
+    "up"
+  ],
+  "iconSize": 32,
+  "items": {
+    "hat_sailor": {
+      "name": "선원 모자",
+      "slot": "HAT",
+      "sheet": "hats/hat_sailor.png",
+      "icon": "hats/hat_sailor-icon.png"
+    },
+    "hat_fishing": {
+      "name": "낚시 모자",
+      "slot": "HAT",
+      "sheet": "hats/hat_fishing.png",
+      "icon": "hats/hat_fishing-icon.png"
+    },
+    "hat_beanie": {
+      "name": "니트 비니",
+      "slot": "HAT",
+      "sheet": "hats/hat_beanie.png",
+      "icon": "hats/hat_beanie-icon.png"
+    },
+    "face_sunglasses": {
+      "name": "선글라스",
+      "slot": "FACE_ACCESSORY",
+      "sheet": "face-access/face_sunglasses.png",
+      "icon": "face-access/face_sunglasses-icon.png"
+    },
+    "face_round_glasses": {
+      "name": "둥근 안경",
+      "slot": "FACE_ACCESSORY",
+      "sheet": "face-access/face_round_glasses.png",
+      "icon": "face-access/face_round_glasses-icon.png"
+    },
+    "face_square_glasses": {
+      "name": "사각 안경",
+      "slot": "FACE_ACCESSORY",
+      "sheet": "face-access/face_square_glasses.png",
+      "icon": "face-access/face_square_glasses-icon.png"
+    },
+    "hand_fishing_rod": {
+      "name": "낚싯대",
+      "slot": "HANDHELD",
+      "sheet": "handheld/hand_fishing_rod.png",
+      "icon": "handheld/hand_fishing_rod-icon.png"
+    },
+    "hand_lantern": {
+      "name": "작은 랜턴",
+      "slot": "HANDHELD",
+      "sheet": "handheld/hand_lantern.png",
+      "icon": "handheld/hand_lantern-icon.png"
+    },
+    "hand_coffee": {
+      "name": "테이크아웃 커피잔",
+      "slot": "HANDHELD",
+      "sheet": "handheld/hand_coffee.png",
+      "icon": "handheld/hand_coffee-icon.png"
+    }
+  }
+}

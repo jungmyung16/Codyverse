@@ -2,28 +2,32 @@ import { useEffect, useRef, useState } from 'react'
 import type { Game } from 'phaser'
 import type { HarborScene } from './scenes/HarborScene'
 import type { HarborPanelKind } from '../features/harbor/HarborPanel'
+import { EMPTY_EQUIPMENT } from '../features/avatar/equipment'
+import type { Equipment } from '../features/avatar/equipment'
 
 const LOAD_TIMEOUT_MS = 15_000
 
 interface PhaserGameProps {
   displayName: string
   inputEnabled: boolean
+  equipment: Equipment | null
   onOpenPanel: (panel: HarborPanelKind) => void
 }
 
-export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: PhaserGameProps) {
+export default function PhaserGame({ displayName, inputEnabled, equipment, onOpenPanel }: PhaserGameProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HarborScene | null>(null)
-  const sceneOptions = useRef({ displayName, inputEnabled, onOpenPanel })
+  const sceneOptions = useRef({ displayName, inputEnabled, equipment, onOpenPanel })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [attempt, setAttempt] = useState(0)
   const [nearQuestionBoard, setNearQuestionBoard] = useState(false)
 
   useEffect(() => {
-    sceneOptions.current = { displayName, inputEnabled, onOpenPanel }
+    sceneOptions.current = { displayName, inputEnabled, equipment, onOpenPanel }
     sceneRef.current?.setDisplayName(displayName)
     sceneRef.current?.setInputEnabled(inputEnabled)
-  }, [displayName, inputEnabled, onOpenPanel])
+    sceneRef.current?.setEquipment(equipment)
+  }, [displayName, inputEnabled, equipment, onOpenPanel])
 
   useEffect(() => {
     const host = hostRef.current
@@ -69,6 +73,7 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
         const harborScene = new HarborScene({
           displayName: sceneOptions.current.displayName,
           inputEnabled: sceneOptions.current.inputEnabled,
+          equipment: sceneOptions.current.equipment ?? EMPTY_EQUIPMENT,
           onReady: handleReady,
           onError: handleError,
           onQuestionBoardNearby: (nearby) => {

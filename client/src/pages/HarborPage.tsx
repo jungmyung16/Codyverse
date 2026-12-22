@@ -1,6 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import HarborPanel from '../features/harbor/HarborPanel'
 import type { HarborPanelKind } from '../features/harbor/HarborPanel'
+import type { Equipment } from '../features/avatar/equipment'
+import { getEntryEquipment } from '../api/avatar'
+import { ApiError } from '../api/http'
 import PhaserGame from '../game/PhaserGame'
 import '../styles/harbor.css'
 
@@ -8,15 +11,53 @@ interface HarborPageProps {
   status: 'authenticated' | 'logging-out' | 'logout-error'
   displayName: string
   onLogout: () => void
+  onSessionExpired: () => void
 }
 
-export default function HarborPage({ status, displayName, onLogout }: HarborPageProps) {
+export default function HarborPage({ status, displayName, onLogout, onSessionExpired }: HarborPageProps) {
   const [openPanel, setOpenPanel] = useState<HarborPanelKind | null>(null)
+  const [equipment, setEquipment] = useState<Equipment | null>(null)
+  const [equipmentStatus, setEquipmentStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [entryAttempt, setEntryAttempt] = useState(0)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let disposed = false
+    const timer = window.setTimeout(() => controller.abort(), 15_000)
+
+    void getEntryEquipment(controller.signal).then((result) => {
+      if (disposed) return
+      setEquipment(result)
+      setEquipmentStatus('ready')
+    }).catch((error: unknown) => {
+      if (disposed) return
+      if (error instanceof ApiError && error.status === 401) onSessionExpired()
+      else setEquipmentStatus('error')
+    }).finally(() => window.clearTimeout(timer))
+
+    return () => {
+      disposed = true
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [entryAttempt, onSessionExpired])
+
+  function retryEquipment() {
+    setEquipmentStatus('loading')
+    setEntryAttempt((previous) => previous + 1)
+  }
+
+  function handleSaved(result: Equipment) {
+    setEquipment(result)
+    setEquipmentStatus('ready')
+    setOpenPanel(null)
+  }
 
   return (
     <main className="harbor-page" aria-label="코디버스 항구">
       <PhaserGame
         displayName={displayName}
+        equipment={equipment}
         inputEnabled={status !== 'logging-out' && openPanel === null}
         onOpenPanel={setOpenPanel}
       />
@@ -47,7 +88,9 @@ export default function HarborPage({ status, displayName, onLogout }: HarborPage
         </section>
       </header>
 
-      {openPanel && <HarborPanel panel={openPanel} onClose={() => setOpenPanel(null)} />}
+      {openPanel && <HarborPanel panel={openPanel} onClose={() => setOpenPanel(null)}
+        equipment={equipment} equipmentStatus={equipmentStatus} onRetryEquipment={retryEquipment}
+        onSaved={handleSaved} onSessionExpired={onSessionExpired} />}
     </main>
   )
 }

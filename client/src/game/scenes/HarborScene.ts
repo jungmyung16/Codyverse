@@ -1,6 +1,9 @@
 import * as Phaser from 'phaser'
 import harborMapUrl from '../../../../shared/maps/harbor.json?url'
-import { isDirection, Player, PLAYER_FRAME_SIZE, PLAYER_TEXTURE } from '../entities/Player'
+import { isDirection, Player } from '../entities/Player'
+import { AVATAR_SHEETS } from '../systems/avatarEquipment'
+import { EMPTY_EQUIPMENT } from '../../features/avatar/equipment'
+import type { Equipment } from '../../features/avatar/equipment'
 import { canStandAt } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize } from '../systems/harborCollision'
 import { MovementInput } from '../systems/MovementInput'
@@ -15,6 +18,7 @@ const TILESETS = [
 interface HarborSceneOptions {
   displayName: string
   inputEnabled: boolean
+  equipment: Equipment
   onReady: () => void
   onError: () => void
   onQuestionBoardNearby: (nearby: boolean) => void
@@ -28,6 +32,7 @@ export class HarborScene extends Phaser.Scene {
   private readonly onOpenQuestionBoard: () => void
   private displayName: string
   private inputEnabled: boolean
+  private equipment: Equipment
   private player?: Player
   private movementInput?: MovementInput
   private mapSize?: MapSize
@@ -43,6 +48,7 @@ export class HarborScene extends Phaser.Scene {
     this.onOpenQuestionBoard = options.onOpenQuestionBoard
     this.displayName = options.displayName
     this.inputEnabled = options.inputEnabled
+    this.equipment = options.equipment
   }
 
   preload() {
@@ -55,10 +61,12 @@ export class HarborScene extends Phaser.Scene {
       })
     }
 
-    this.load.spritesheet(PLAYER_TEXTURE, '/game-assets/avatar/harbor-spirit/body.png', {
-      frameWidth: PLAYER_FRAME_SIZE,
-      frameHeight: PLAYER_FRAME_SIZE,
-    })
+    for (const sheet of AVATAR_SHEETS) {
+      this.load.spritesheet(sheet.key, sheet.url, {
+        frameWidth: sheet.frameWidth,
+        frameHeight: sheet.frameHeight,
+      })
+    }
   }
 
   create() {
@@ -66,7 +74,7 @@ export class HarborScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, this.cleanup, this)
 
     try {
-      if (!this.cache.tilemap.exists(MAP_KEY) || !this.textures.exists(PLAYER_TEXTURE)) {
+      if (!this.cache.tilemap.exists(MAP_KEY) || AVATAR_SHEETS.some((sheet) => !this.textures.exists(sheet.key))) {
         throw new Error('공용 맵 또는 아바타 리소스가 없습니다.')
       }
 
@@ -120,6 +128,7 @@ export class HarborScene extends Phaser.Scene {
       ) throw new Error('대표 시작점이 올바르지 않습니다.')
 
       this.player = new Player(this, { x: spawn.x, y: spawn.y, direction }, this.displayName, map.heightInPixels + 3)
+      this.player.setEquipment(this.equipment)
 
       const camera = this.cameras.main
       camera.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
@@ -198,6 +207,11 @@ export class HarborScene extends Phaser.Scene {
   setDisplayName(displayName: string) {
     this.displayName = displayName
     this.player?.setDisplayName(displayName)
+  }
+
+  setEquipment(equipment: Equipment | null) {
+    this.equipment = equipment ?? EMPTY_EQUIPMENT
+    this.player?.setEquipment(this.equipment)
   }
 
   setInputEnabled(enabled: boolean) {

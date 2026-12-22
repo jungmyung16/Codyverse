@@ -11,7 +11,7 @@ function isMobileDevice() {
 }
 
 function PcEntry() {
-  const { state, login, retry, logout } = useAuth()
+  const { state, login, retry, logout, expire } = useAuth()
 
   switch (state.status) {
     case 'authenticated':
@@ -23,6 +23,7 @@ function PcEntry() {
           status={state.status}
           displayName={state.session.displayName}
           onLogout={logout}
+          onSessionExpired={expire}
         />
       )
     case 'session-error':

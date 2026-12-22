@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getLoginUrl, getSession, logout, recordActivity } from '../../api/auth'
 import type { Session } from '../../api/auth'
 import { ApiError } from '../../api/http'
@@ -28,6 +28,7 @@ interface AuthActions {
   login: () => void
   retry: () => void
   logout: () => void
+  expire: () => void
 }
 
 const ACTIVITY_INTERVAL_MS = 30_000
@@ -329,6 +330,12 @@ export function useAuth() {
         if (currentState.status === 'session-error') refreshSession()
       },
       logout: () => void handleLogout(),
+      expire: () => {
+        if (!hasActiveSession(currentState)) return
+        cancelRequest()
+        clearSessionTimers()
+        endSession('expired')
+      },
     }
 
     window.addEventListener('focus', handleFocus)
@@ -354,10 +361,13 @@ export function useAuth() {
     }
   }, [initialCallback])
 
+  const expire = useCallback(() => actions.current?.expire(), [])
+
   return {
     state,
     login: () => actions.current?.login(),
     retry: () => actions.current?.retry(),
     logout: () => actions.current?.logout(),
+    expire,
   }
 }
