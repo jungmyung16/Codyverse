@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getAvatarItems, saveEquipment } from '../../api/avatar'
+import { getAvatarItems } from '../../api/avatar'
 import { ApiError } from '../../api/http'
 import { getItemAsset } from '../../game/systems/avatarEquipment'
 import AvatarPreview from './AvatarPreview'
@@ -13,7 +13,8 @@ export interface EquipmentPanelProps {
   equipment: Equipment | null
   equipmentStatus: 'loading' | 'ready' | 'error'
   onRetryEquipment: () => void
-  onSaved: (equipment: Equipment) => void
+  onSave: (equipment: Equipment, signal: AbortSignal) => Promise<void>
+  onSaved: () => void
   onSessionExpired: () => void
 }
 
@@ -31,7 +32,7 @@ function saveErrorMessage(error: unknown) {
   return '저장 결과를 확인하지 못했어요. 선택한 코디를 다시 적용해 주세요.'
 }
 
-export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEquipment, onSaved, onSessionExpired, onClose, onSavingChange }: Props) {
+export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEquipment, onSave, onSaved, onSessionExpired, onClose, onSavingChange }: Props) {
   const [list, setList] = useState<ItemList>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [edits, setEdits] = useState<Partial<Equipment>>({})
@@ -103,8 +104,8 @@ export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEqui
     setError(null)
 
     try {
-      const result = await saveEquipment(draft, controller.signal)
-      if (saveRequest.current === controller) onSaved(result)
+      await onSave(draft, controller.signal)
+      if (saveRequest.current === controller) onSaved()
     } catch (failure) {
       if (saveRequest.current !== controller) return
       if (failure instanceof ApiError && failure.status === 401) onSessionExpired()

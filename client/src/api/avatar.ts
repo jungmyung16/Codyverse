@@ -21,16 +21,6 @@ export async function getAvatarItems(signal?: AbortSignal): Promise<AvatarItem[]
   return [...items.values()]
 }
 
-// P3의 최초 스냅샷과 같은 착용 형식을 초기 산책 입장 응답에서도 사용한다.
-export async function getEntryEquipment(signal?: AbortSignal): Promise<Equipment> {
-  const response = await request('/api/harbor/entry', { signal })
-  const data: unknown = await response.json()
-  if (!isRecord(data) || !isEquipment(data.equipment)) {
-    throw new Error('입장 응답의 장착 정보가 올바르지 않습니다.')
-  }
-  return data.equipment
-}
-
 export async function saveEquipment(equipment: Equipment, signal?: AbortSignal): Promise<Equipment> {
   const { headerName, token } = await getCsrfToken(signal)
   const response = await request('/api/avatar/equipment', {

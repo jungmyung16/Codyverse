@@ -12,10 +12,14 @@ function isEditable(target: EventTarget | null) {
 export class MovementInput {
   private readonly pressed = new Set<string>()
   private readonly onInteract: () => boolean
+  private readonly onWave: () => void
+  private readonly onStop: () => void
   private enabled = true
 
-  constructor(onInteract: () => boolean) {
+  constructor(onInteract: () => boolean, onWave: () => void, onStop: () => void) {
     this.onInteract = onInteract
+    this.onWave = onWave
+    this.onStop = onStop
     window.addEventListener('keydown', this.handleKeyDown)
     window.addEventListener('keyup', this.handleKeyUp, true)
     window.addEventListener('blur', this.reset)
@@ -43,7 +47,7 @@ export class MovementInput {
   }
 
   private handleKeyDown = (event: KeyboardEvent) => {
-    if (!MOVEMENT_KEYS.has(event.code) && event.code !== 'KeyE') return
+    if (!MOVEMENT_KEYS.has(event.code) && event.code !== 'KeyE' && event.code !== 'KeyF') return
     if (
       !this.enabled || document.hidden || event.defaultPrevented || event.isComposing ||
       event.ctrlKey || event.altKey || event.metaKey ||
@@ -55,13 +59,22 @@ export class MovementInput {
       return
     }
 
+    if (event.code === 'KeyF') {
+      event.preventDefault()
+      if (!event.repeat) this.onWave()
+      return
+    }
+
     event.preventDefault()
     // 포커스나 패널 상태 변경으로 지워진 키는 새로 눌렀을 때만 다시 활성화한다.
     if (!event.repeat) this.pressed.add(event.code)
   }
 
   private handleKeyUp = (event: KeyboardEvent) => {
-    this.pressed.delete(event.code)
+    if (this.pressed.delete(event.code)) {
+      const { x, y } = this.getDirection()
+      if (!x && !y) this.onStop()
+    }
   }
 
   private handleFocus = (event: FocusEvent) => {
@@ -69,7 +82,9 @@ export class MovementInput {
   }
 
   private reset = () => {
+    const wasPressed = this.pressed.size > 0
     this.pressed.clear()
+    if (wasPressed) this.onStop()
   }
 
   destroy() {

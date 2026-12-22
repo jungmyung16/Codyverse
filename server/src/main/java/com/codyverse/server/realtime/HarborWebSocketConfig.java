@@ -13,15 +13,18 @@ public class HarborWebSocketConfig implements WebSocketConfigurer {
 
     private final LoginSessions sessions;
     private final String origin;
+    private final HarborWebSocketHandler handler;
 
-    public HarborWebSocketConfig(LoginSessions sessions, @Value("${app.web-origin}") String origin) {
+    public HarborWebSocketConfig(LoginSessions sessions, @Value("${app.web-origin}") String origin,
+                                 HarborWebSocketHandler handler) {
         this.sessions = sessions;
         this.origin = origin;
+        this.handler = handler;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
-        registry.addHandler(new HarborWebSocketHandler(), "/ws/harbor")
+        registry.addHandler(handler, "/ws/harbor")
                 .addInterceptors(new HarborHandshakeInterceptor(sessions, origin))
                 .setAllowedOrigins(origin);
     }

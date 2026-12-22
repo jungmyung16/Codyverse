@@ -71,6 +71,7 @@ export function useAuth() {
     let activityTimer: number | undefined
     let pendingActivity = false
     let lastActivityRequestAt = -Infinity
+    let activityRetryAt = 0
 
     // 이벤트와 비동기 응답은 같은 상태를 참조하고 React 화면을 함께 갱신한다.
     function show(next: AuthState) {
@@ -112,6 +113,7 @@ export function useAuth() {
       hadSession = false
       pendingActivity = false
       lastActivityRequestAt = -Infinity
+      activityRetryAt = 0
       show({ status })
     }
 
@@ -156,7 +158,7 @@ export function useAuth() {
           endSession(failure)
         } else if (isSessionRequired(error)) {
           endSession(callback === 'ok' ? 'auth-failed' : hadSession ? 'expired' : 'signed-out')
-        } else {
+        } else if (!hasActiveSession(currentState)) {
           showSessionError()
         }
       } finally {
@@ -183,6 +185,7 @@ export function useAuth() {
       try {
         const expiresAt = await recordActivity(controller.signal)
         if (activeRequest !== controller) return
+        activityRetryAt = 0
         show({
           status: previous.status,
           session: { ...previous.session, expiresAt },
@@ -193,7 +196,9 @@ export function useAuth() {
         if (isSessionRequired(error)) {
           endSession('expired')
         } else {
-          showSessionError()
+          // 일시적인 HTTP 장애 중에도 항구 연결의 복구를 이어 간다.
+          pendingActivity = true
+          activityRetryAt = Date.now() + 5000
         }
       } finally {
         finishRequest(controller)
@@ -218,7 +223,7 @@ export function useAuth() {
       activityTimer = window.setTimeout(() => {
         activityTimer = undefined
         void sendActivity()
-      }, Math.min(nextActivity, beforeExpiry))
+      }, Math.max(activityRetryAt - now, Math.min(nextActivity, beforeExpiry)))
     }
 
     function scheduleSessionTimers() {
@@ -331,7 +336,6 @@ export function useAuth() {
       },
       logout: () => void handleLogout(),
       expire: () => {
-        if (!hasActiveSession(currentState)) return
         cancelRequest()
         clearSessionTimers()
         endSession('expired')

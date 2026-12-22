@@ -7,8 +7,6 @@ export const PLAYER_TEXTURE = avatar.id
 export const PLAYER_FRAME_SIZE = avatar.frameWidth
 export const PLAYER_GROUND = avatar.ground
 export const FRAMES_PER_DIRECTION = avatar.columns
-export const DIRECTIONS = ['DOWN', 'LEFT', 'RIGHT', 'UP'] as const
-export type Direction = (typeof DIRECTIONS)[number]
 
 interface AvatarSheet {
   key: string
@@ -85,7 +83,7 @@ export function getAvatarLayers(equipment: Equipment, frame: number): AvatarLaye
   }
 
   const layers: AvatarLayer[] = []
-  const back = DIRECTIONS[direction] === 'UP'
+  const back = avatar.directions[direction] === 'up'
   if (back && hand) layers.push(itemLayer(hand.sheet, anchor.hand))
   layers.push({ sheet: hat ? bodyWithHat : body, frame, x: bodyX, y: bodyY })
   if (hat) layers.push(itemLayer(hat.sheet, anchor.hat))
