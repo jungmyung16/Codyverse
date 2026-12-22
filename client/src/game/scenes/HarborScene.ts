@@ -8,6 +8,7 @@ import type { HarborMessage, HarborSnapshot, MovementState, PlayerState } from '
 import { canStandAt } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize } from '../systems/harborCollision'
 import { MovementInput } from '../systems/MovementInput'
+import { HarborLighting } from '../systems/HarborLighting'
 
 const MAP_KEY = 'harbor-map'
 const MOVE_INTERVAL_MS = 100
@@ -44,6 +45,7 @@ export class HarborScene extends Phaser.Scene {
   private lastSent?: MovementState
   private lastSentAt = 0
   private movementInput?: MovementInput
+  private lighting?: HarborLighting
   private mapSize?: MapSize
   private obstacles: CollisionRectangle[] = []
   private questionBoardArea?: Phaser.Geom.Rectangle
@@ -104,8 +106,10 @@ export class HarborScene extends Phaser.Scene {
       ground.setDepth(-2)
       decorations.setDepth(-1)
       foreground.setDepth(map.heightInPixels + 1)
-      this.createObjectLayer(map, 'objects')
+      const objects = this.createObjectLayer(map, 'objects')
       this.createObjectLayer(map, 'canopies', map.heightInPixels + 2)
+      this.lighting = new HarborLighting(this)
+      this.lighting.create(map.widthInPixels, map.heightInPixels, objects)
 
       const collisionLayer = map.getObjectLayer('collision')
       if (!collisionLayer?.objects.length) throw new Error('충돌 영역이 없습니다.')
@@ -234,13 +238,16 @@ export class HarborScene extends Phaser.Scene {
       sortByY: true,
     })
 
+    const result: Phaser.GameObjects.Image[] = []
     for (const image of images) {
       if (!(image instanceof Phaser.GameObjects.Image) || !TILESETS.some((tileset) => tileset.name === image.texture.key)) {
         throw new Error(`오브젝트 그래픽 로딩 실패: ${image.name}`)
       }
       // Tiled 타일 오브젝트의 바닥 기준점으로 아바타와 렌더링 순서를 맞춘다.
       image.setDepth(depth ?? image.y + image.displayHeight * (1 - image.originY))
+      result.push(image)
     }
+    return result
   }
 
   private resizeCamera(size: Phaser.Structs.Size) {
@@ -325,6 +332,7 @@ export class HarborScene extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     const now = performance.now()
+    this.lighting?.update(now, delta)
     for (const player of this.remotePlayers.values()) {
       player.updateRemote(delta)
       player.updateChatBubble(now)
@@ -342,6 +350,8 @@ export class HarborScene extends Phaser.Scene {
     this.renderReady = false
     this.movementInput?.destroy()
     this.movementInput = undefined
+    this.lighting?.destroy()
+    this.lighting = undefined
     this.player?.destroy()
     this.player = undefined
     for (const player of this.remotePlayers.values()) player.destroy()

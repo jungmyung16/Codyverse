@@ -36,9 +36,6 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
     if (terminal) {
       setEquipment(null)
       setOpenPanel(null)
-    } else {
-      // 재접속 중에는 아이템 창의 편집 내용을 보존한다.
-      setOpenPanel((panel) => panel === 'items' ? panel : null)
     }
   }
 
@@ -112,7 +109,10 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
 
       {openPanel && (
         <HarborPanel
+          key={openPanel}
           panel={openPanel}
+          playerId={playerId}
+          questionReady={connectionStatus === 'connected' && status !== 'logging-out'}
           onClose={() => setOpenPanel(null)}
           equipment={equipment}
           equipmentStatus={equipmentStatus}

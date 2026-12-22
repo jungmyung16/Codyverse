@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import EquipmentPanel from '../avatar/EquipmentPanel'
 import type { EquipmentPanelProps } from '../avatar/EquipmentPanel'
+import QuestionPanel from '../question/QuestionPanel'
 
 export type HarborPanelKind = 'question' | 'items'
 
 interface HarborPanelProps extends EquipmentPanelProps {
   panel: HarborPanelKind
   onClose: () => void
+  playerId: string
+  questionReady: boolean
 }
 
-export default function HarborPanel({ panel, onClose, ...equipmentProps }: HarborPanelProps) {
+export default function HarborPanel({ panel, onClose, playerId, questionReady, ...equipmentProps }: HarborPanelProps) {
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [saving, setSaving] = useState(false)
 
@@ -32,7 +35,7 @@ export default function HarborPanel({ panel, onClose, ...equipmentProps }: Harbo
   return (
     <dialog
       ref={dialogRef}
-      className={`harbor-panel${panel === 'items' ? ' harbor-panel--items' : ''}`}
+      className={`harbor-panel harbor-panel--${panel}`}
       aria-labelledby="harbor-panel-title"
       onCancel={(event) => {
         event.preventDefault()
@@ -45,9 +48,7 @@ export default function HarborPanel({ panel, onClose, ...equipmentProps }: Harbo
       </header>
 
       {panel === 'question' ? (
-        <div className="harbor-panel-body">
-          <p className="harbor-panel-notice">오늘의 질문 게시판을 준비 중이에요.</p>
-        </div>
+        <QuestionPanel playerId={playerId} ready={questionReady} onSessionExpired={equipmentProps.onSessionExpired} onSavingChange={setSaving} />
       ) : (
         <EquipmentPanel {...equipmentProps} onClose={close} onSavingChange={setSaving} />
       )}
