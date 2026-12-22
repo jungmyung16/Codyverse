@@ -174,16 +174,26 @@ class AvatarEquipmentTest {
         try (var first = client(); var other = client()) {
             long playerId = login(first, name);
             long otherId = login(other, otherName);
+            assertSaved(first, FIRST);
             var a = new Listener();
             var b = new Listener();
             WebSocket socketA = connect(first, a);
             WebSocket socketB = null;
+            WebSocket reentered = null;
             try {
+                assertEquipment(expectEvent(a, "HARBOR_SNAPSHOT").path("self"), FIRST);
                 socketB = connect(other, b);
-                assertSaved(first, FIRST);
-                assertEquipmentEvent(a, playerId, FIRST);
-                assertEquipmentEvent(b, playerId, FIRST);
-                assertThat(equipment.getEquipment(playerId)).isEqualTo(FIRST);
+                JsonNode snapshot = expectEvent(b, "HARBOR_SNAPSHOT");
+                assertEquipment(snapshot.path("self"), EMPTY);
+                assertThat(snapshot.path("players").size()).isEqualTo(1);
+                assertEquipment(snapshot.path("players").get(0), FIRST);
+                assertThat(expectEvent(a, "PLAYER_JOINED").path("player").path("playerId").asString())
+                        .isEqualTo(Long.toString(otherId));
+
+                assertSaved(first, SECOND);
+                assertEquipmentEvent(a, playerId, SECOND);
+                assertEquipmentEvent(b, playerId, SECOND);
+                assertThat(equipment.getEquipment(playerId)).isEqualTo(SECOND);
                 assertThat(equipment.getEquipment(otherId)).isEqualTo(EMPTY);
 
                 var invalid = new Equipment("missing", null, null);
@@ -191,13 +201,26 @@ class AvatarEquipmentTest {
                 assertThat(a.messages.poll(200, TimeUnit.MILLISECONDS)).isNull();
                 assertThat(b.messages.poll(200, TimeUnit.MILLISECONDS)).isNull();
 
+                socketA.sendText("{\"type\":\"LEAVE\",\"payload\":{}}", true).get(5, TimeUnit.SECONDS);
+                assertThat(expectEvent(b, "PLAYER_LEFT").path("playerId").asString())
+                        .isEqualTo(Long.toString(playerId));
+                var resumed = new Listener();
+                reentered = connect(first, resumed);
+                assertEquipment(expectEvent(resumed, "HARBOR_SNAPSHOT").path("self"), SECOND);
+                assertEquipment(expectEvent(b, "PLAYER_JOINED").path("player"), SECOND);
+
                 assertSaved(first, EMPTY);
-                assertEquipmentEvent(a, playerId, EMPTY);
+                assertEquipmentEvent(resumed, playerId, EMPTY);
                 assertEquipmentEvent(b, playerId, EMPTY);
+                logout(first);
+                logout(other);
             } finally {
                 socketA.abort();
                 if (socketB != null) {
                     socketB.abort();
+                }
+                if (reentered != null) {
+                    reentered.abort();
                 }
             }
         }
@@ -280,12 +303,21 @@ class AvatarEquipmentTest {
     }
 
     private void assertEquipmentEvent(Listener listener, long playerId, Equipment expected) throws Exception {
+        JsonNode payload = expectEvent(listener, "EQUIPMENT_CHANGED");
+        assertThat(payload.get("playerId").asString()).isEqualTo(Long.toString(playerId));
+        assertEquipment(payload, expected);
+    }
+
+    private void assertEquipment(JsonNode player, Equipment expected) {
+        assertThat(player.get("equipment")).isEqualTo(json.readTree(json.writeValueAsString(expected)));
+    }
+
+    private JsonNode expectEvent(Listener listener, String type) throws Exception {
         String message = listener.messages.poll(5, TimeUnit.SECONDS);
         assertThat(message).isNotNull();
         JsonNode event = json.readTree(message);
-        assertThat(event.get("type").asString()).isEqualTo("EQUIPMENT_CHANGED");
-        assertThat(event.get("payload").get("playerId").asString()).isEqualTo(Long.toString(playerId));
-        assertThat(event.get("payload").get("equipment")).isEqualTo(json.readTree(json.writeValueAsString(expected)));
+        assertThat(event.get("type").asString()).isEqualTo(type);
+        return event.get("payload");
     }
 
     private static class Listener implements WebSocket.Listener {

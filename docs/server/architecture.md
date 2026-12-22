@@ -58,16 +58,23 @@ server/src/main/java/com/codyverse/server/
 
 스키마 변경과 초기 아이템 등록은 `server/src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리한다. 저장이 커밋되면 `realtime`을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 저장에 실패하면 기존 착용 상태를 유지한다.
 
-- `AvatarEquipmentService.getEquipment(playerId)`는 DB에서 사용자별 장착 상태를 읽어 `Equipment` 객체로 반환한다. 항구 입장 응답과 실시간 플레이어 정보가 같은 조회 경로 및 DTO를 사용한다.
+- `AvatarEquipmentService.getEquipment(playerId)`는 DB에서 사용자별 장착 상태를 읽어 공용 `Equipment` DTO로 반환한다. WebSocket 입장과 재접속에서 이 조회 서비스를 사용하고 `HarborPlayer`도 같은 DTO를 사용한다. P1의 HTTP 입장 응답에도 이 조회 경로를 연결한다.
 - `AvatarEquipmentService.saveEquipment`는 사용자 행을 쓰기 잠금으로 획득하고 세 슬롯을 한 트랜잭션에서 검증·저장한다. `TransactionTemplate`의 트랜잭션 완료 및 DB 연결 반환 후 `AvatarEquipmentSaved` 이벤트를 발행한다.
-- `HarborWebSocketHandler`는 인증된 항구 연결을 관리하고 현재 저장 사용자에게 연결이 있으면 커밋된 최신 코디를 조회해 `EQUIPMENT_CHANGED`를 전달한다. P3의 플레이어 상태·활성 연결·재접속 관리와 통합할 때 같은 항구 상태의 코디 갱신 및 전송에 이 이벤트와 조회 서비스를 연결한다.
+- `HarborWebSocketHandler`는 `AvatarEquipmentSaved`를 받으면 기존 플레이어 상태 잠금에서 커밋된 최신 코디를 읽어 활성 또는 재접속 유예 중인 아바타의 상태를 갱신하고 `HarborConnection`의 기존 전송 대기열을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 해당 아바타가 없는 경우 다음 입장 시 저장된 코디를 읽는다.
+
+## 공용 맵과 실시간 상태 구현
+
+- 서버 Gradle의 `processResources`가 `shared/maps/harbor.json`을 클래스패스의 `maps/harbor.json`으로 포함한다. `HarborMap`은 애플리케이션 시작 시 해당 원본을 읽고 대표점, 분산 시작점, 충돌 사각형, 월드 크기를 제공한다. 서버 P1의 HTTP 입장 API에서도 이 맵 모델을 재사용하도록 협의한다.
+- `HarborPlayer`는 응답에 포함되는 위치·방향·이동·코디 상태와 주변 거리 계산을, `MovementBudget`은 연결별 순번과 서버 시간에 따른 이동 허용량을 관리한다.
+- `HarborWebSocketHandler`는 기존 인증된 로그인과 내부 사용자 ID로 항구 상태 및 활성 연결을 관리한다. 상태 변경과 해당 이벤트의 전송 대기열 등록은 같은 잠금에서 처리한다. `HarborConnection`은 연결별 전송 대기열과 가상 스레드를 사용해 메시지를 순서대로 전달한다. 대기열은 128개까지 유지하며 내장 Tomcat의 전송 제한 시간은 2초로 설정한다.
+- 로그인 만료와 유예 종료는 같은 서버 시계를 사용하는 별도의 Spring 스케줄러로 관리한다. 로그인 종료 통지는 유예 중에도 유지한다. 같은 연결에 대한 이전 콜백과 예약 작업은 현재 소유 상태를 확인한 뒤 반영한다. 세션 종료 알림을 보낼 때에는 기존 로그인 무효화 전에 해당 소켓 전송을 제한 시간 동안 기다린다.
 
 ## 실시간 처리 흐름
 
 1. **인증과 입장** — `auth`가 발급한 세션을 HTTP와 WebSocket에서 함께 사용한다. `realtime`은 연결의 사용자와 허용 출처를 확인한다. `harbor`가 시작 좌표를 배정하면 현재 접속자와 저장된 코디를 포함해 스냅샷을 보낸다.
 2. **이동** — `realtime`이 현재 활성 연결의 `MOVE`를 전달한다. `harbor`는 순번과 이동 속도, 공용 맵의 충돌 영역을 확인한다. 허용한 이동은 다른 접속자에게 전달하고, 거부한 이동은 발신자에게 마지막 허용 위치를 보낸다.
 3. **교류** — 손인사와 말풍선은 `harbor`가 관리하는 위치에서 주변 8타일 이내의 사용자를 찾는다. `chat`은 두 채팅 모드의 전송 횟수를 합산해 제한하고, 전체 채팅은 같은 항구에 전달한다.
-4. **재접속과 퇴장** — 연결이 끊기면 5초 동안 위치를 유지한다. 같은 계정의 새 연결이 기존 연결을 교체하면 이전 연결의 종료 처리나 유예 타이머가 새 아바타를 제거하지 않도록 활성 연결을 다시 확인한다. 명시적 퇴장과 로그아웃은 즉시 처리한다.
+4. **재접속과 퇴장** — 명시적 퇴장 없이 연결이 끊기면 서버가 종료를 감지한 때부터 5초 동안 위치를 유지하며 이동 상태는 정지로 바꾼다. 같은 계정의 새 연결이 기존 연결을 교체하면 이전 연결의 종료 처리나 유예 타이머가 새 아바타를 제거하지 않도록 활성 연결을 다시 확인한다. 명시적 퇴장과 로그아웃은 즉시 처리한다.
 
 ## 상태의 저장 위치
 

@@ -84,9 +84,12 @@ class LocalTestLoginTest {
             WebSocket firstSocket = connect(first, a);
             WebSocket secondSocket = null;
             try {
+                a.snapshot.get(5, TimeUnit.SECONDS);
                 secondSocket = connect(second, b);
-                assertThat(postWithCsrf(first, "/logout").statusCode()).isEqualTo(204);
+                b.snapshot.get(5, TimeUnit.SECONDS);
+                a.replaced.get(5, TimeUnit.SECONDS);
                 a.closed.get(5, TimeUnit.SECONDS);
+                assertThat(postWithCsrf(first, "/logout").statusCode()).isEqualTo(204);
                 assertThat(getApi(first, "/api/session").statusCode()).isEqualTo(401);
                 assertThat(getApi(second, "/api/session").statusCode()).isEqualTo(200);
                 assertThat(getApi(other, "/api/session").statusCode()).isEqualTo(200);
@@ -178,10 +181,28 @@ class LocalTestLoginTest {
 
     private static class CloseListener implements WebSocket.Listener {
         private final CompletableFuture<Void> closed = new CompletableFuture<>();
+        private final CompletableFuture<Void> snapshot = new CompletableFuture<>();
+        private final CompletableFuture<Void> replaced = new CompletableFuture<>();
+        private final StringBuilder text = new StringBuilder();
 
         @Override
         public void onOpen(WebSocket socket) {
             socket.request(1);
+        }
+
+        @Override
+        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
+            text.append(data);
+            if (last) {
+                String type = new ObjectMapper().readTree(text.toString()).path("type").asString();
+                switch (type) {
+                    case "HARBOR_SNAPSHOT" -> snapshot.complete(null);
+                    case "SESSION_REPLACED" -> replaced.complete(null);
+                }
+                text.setLength(0);
+            }
+            socket.request(1);
+            return null;
         }
 
         @Override

@@ -6,6 +6,8 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 @JsonInclude(JsonInclude.Include.ALWAYS)
 public record Equipment(String hat, String faceAccessory, String handheld) {
 
+    public static final Equipment EMPTY = new Equipment(null, null, null);
+
     public String itemId(SlotType slotType) {
         return switch (slotType) {
             case HAT -> hat;
