@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getLoginUrl, getSession, logout, recordActivity } from '../../api/auth'
 import type { Session } from '../../api/auth'
 import { ApiError } from '../../api/http'
@@ -28,6 +28,7 @@ interface AuthActions {
   login: () => void
   retry: () => void
   logout: () => void
+  expire: () => void
 }
 
 const ACTIVITY_INTERVAL_MS = 30_000
@@ -70,6 +71,7 @@ export function useAuth() {
     let activityTimer: number | undefined
     let pendingActivity = false
     let lastActivityRequestAt = -Infinity
+    let activityRetryAt = 0
 
     // 이벤트와 비동기 응답은 같은 상태를 참조하고 React 화면을 함께 갱신한다.
     function show(next: AuthState) {
@@ -111,6 +113,7 @@ export function useAuth() {
       hadSession = false
       pendingActivity = false
       lastActivityRequestAt = -Infinity
+      activityRetryAt = 0
       show({ status })
     }
 
@@ -155,7 +158,7 @@ export function useAuth() {
           endSession(failure)
         } else if (isSessionRequired(error)) {
           endSession(callback === 'ok' ? 'auth-failed' : hadSession ? 'expired' : 'signed-out')
-        } else {
+        } else if (!hasActiveSession(currentState)) {
           showSessionError()
         }
       } finally {
@@ -182,6 +185,7 @@ export function useAuth() {
       try {
         const expiresAt = await recordActivity(controller.signal)
         if (activeRequest !== controller) return
+        activityRetryAt = 0
         show({
           status: previous.status,
           session: { ...previous.session, expiresAt },
@@ -192,7 +196,9 @@ export function useAuth() {
         if (isSessionRequired(error)) {
           endSession('expired')
         } else {
-          showSessionError()
+          // 일시적인 HTTP 장애 중에도 항구 연결의 복구를 이어 간다.
+          pendingActivity = true
+          activityRetryAt = Date.now() + 5000
         }
       } finally {
         finishRequest(controller)
@@ -217,7 +223,7 @@ export function useAuth() {
       activityTimer = window.setTimeout(() => {
         activityTimer = undefined
         void sendActivity()
-      }, Math.min(nextActivity, beforeExpiry))
+      }, Math.max(activityRetryAt - now, Math.min(nextActivity, beforeExpiry)))
     }
 
     function scheduleSessionTimers() {
@@ -329,6 +335,11 @@ export function useAuth() {
         if (currentState.status === 'session-error') refreshSession()
       },
       logout: () => void handleLogout(),
+      expire: () => {
+        cancelRequest()
+        clearSessionTimers()
+        endSession('expired')
+      },
     }
 
     window.addEventListener('focus', handleFocus)
@@ -354,10 +365,13 @@ export function useAuth() {
     }
   }, [initialCallback])
 
+  const expire = useCallback(() => actions.current?.expire(), [])
+
   return {
     state,
     login: () => actions.current?.login(),
     retry: () => actions.current?.retry(),
     logout: () => actions.current?.logout(),
+    expire,
   }
 }

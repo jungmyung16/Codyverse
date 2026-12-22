@@ -22,4 +22,13 @@ class SessionConfig {
         scheduler.setRemoveOnCancelPolicy(true);
         return scheduler;
     }
+
+    @Bean
+    ThreadPoolTaskScheduler harborGraceScheduler(Clock clock) {
+        var scheduler = new ThreadPoolTaskScheduler();
+        scheduler.setThreadNamePrefix("harbor-grace-");
+        scheduler.setClock(clock);
+        scheduler.setRemoveOnCancelPolicy(true);
+        return scheduler;
+    }
 }
