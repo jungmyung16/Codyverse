@@ -1,4 +1,6 @@
 import { isRecord } from '../api/http'
+import { isEquipment } from '../features/avatar/equipment'
+import type { Equipment } from '../features/avatar/equipment'
 
 export const DIRECTIONS = ['DOWN', 'LEFT', 'RIGHT', 'UP'] as const
 export type Direction = (typeof DIRECTIONS)[number]
@@ -10,11 +12,7 @@ export interface MovementState {
   moving: boolean
 }
 
-export interface Equipment {
-  hat: string | null
-  faceAccessory: string | null
-  handheld: string | null
-}
+export type { Equipment } from '../features/avatar/equipment'
 
 export interface PlayerState extends MovementState {
   playerId: string
@@ -34,6 +32,7 @@ export type HarborMessage =
   | { type: 'PLAYER_MOVED'; payload: MovementState & { playerId: string } }
   | { type: 'POSITION_CORRECTED'; payload: MovementState & { seq: number } }
   | { type: 'PLAYER_LEFT' | 'WAVE'; payload: { playerId: string } }
+  | { type: 'EQUIPMENT_CHANGED'; payload: { playerId: string; equipment: Equipment } }
   | { type: 'SESSION_EXPIRED' | 'SESSION_REPLACED'; payload: Record<string, unknown> }
   | { type: 'ERROR'; payload: { code: string; message: string } }
 
@@ -49,12 +48,6 @@ function isMovement(value: unknown): value is MovementState {
   return isRecord(value) && typeof value.x === 'number' && Number.isFinite(value.x) &&
     typeof value.y === 'number' && Number.isFinite(value.y) &&
     isDirection(value.direction) && typeof value.moving === 'boolean'
-}
-
-function isEquipment(value: unknown): value is Equipment {
-  return isRecord(value) && [value.hat, value.faceAccessory, value.handheld].every(
-    (slot) => slot === null || isId(slot),
-  )
 }
 
 function isPlayer(value: unknown): value is PlayerState {
@@ -97,6 +90,11 @@ export function readHarborMessage(raw: unknown): HarborMessage | undefined {
     case 'PLAYER_LEFT':
     case 'WAVE':
       if (isId(payload.playerId)) return { type, payload: { playerId: payload.playerId } }
+      break
+    case 'EQUIPMENT_CHANGED':
+      if (isId(payload.playerId) && isEquipment(payload.equipment)) {
+        return { type, payload: { playerId: payload.playerId, equipment: payload.equipment } }
+      }
       break
     case 'SESSION_EXPIRED':
     case 'SESSION_REPLACED':

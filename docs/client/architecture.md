@@ -47,7 +47,9 @@ client/
 | 채팅 | 전송 모드와 한글 입력, 전체 채팅 목록을 관리한다. | 말풍선과 손인사를 해당 아바타 위에 표시한다. |
 | 게시판 | 오늘 질문을 조회하고 답변 등록·수정·삭제를 처리한다. | 게시판 접근 범위를 판단하고 상호작용 키를 누르면 열기 요청을 보낸다. |
 
-`HarborPage.tsx`는 현재 열린 패널을 관리한다. React는 `PhaserGame.tsx`를 통해 표시 이름과 이동 허용 상태를 `HarborScene`에 전달하고, Phaser는 게시판 접근 여부와 E키 상호작용 요청을 콜백으로 보낸다. 장면 인스턴스는 유지하고 상태만 갱신한다. `HarborPanel.tsx`의 게시판·아이템 기본 패널을 닫거나 Esc를 누르면 같은 위치에서 이동을 다시 시작한다. 실제 질문 및 아이템 데이터는 해당 기능 단계에서 연결한다. 이동 중 매 프레임 바뀌는 위치는 Phaser가 관리한다. 실시간 연동에서는 `network/`가 서버 메시지를 한 번 받아 종류별로 전달한다. 예를 들어 `CHAT_MESSAGE`의 `GLOBAL`은 React 채팅 목록으로, `BUBBLE`은 Phaser 말풍선으로 보낸다.
+`HarborPage.tsx`는 현재 열린 패널과 본인 착용 정보를 관리한다. React는 `PhaserGame.tsx`를 통해 이동 허용 상태를 `HarborScene`에 전달하고, Phaser는 게시판 접근 여부와 E키 상호작용 요청을 콜백으로 보낸다. 장면 인스턴스는 유지하고 상태만 갱신한다. `HarborPanel.tsx`의 게시판·아이템 패널을 닫거나 Esc를 누르면 같은 위치에서 이동을 다시 시작한다. `EquipmentPanel.tsx`는 서버 아이템 목록과 편집 상태를 관리하고 `AvatarPreview.tsx`에서 방향별 착용을 표시한다. 실제 질문 데이터는 P8에서 연결한다. 이동 중 매 프레임 바뀌는 위치는 Phaser가 관리한다. 실시간 연동에서는 `network/`가 서버 메시지를 한 번 받아 종류별로 전달한다. 예를 들어 `CHAT_MESSAGE`의 `GLOBAL`은 React 채팅 목록으로, `BUBBLE`은 Phaser 말풍선으로 보낸다.
+
+P4에서는 `api/avatar.ts`가 목록 조회와 CSRF를 포함한 세 슬롯의 저장 요청을 수행한다. `HarborConnection`은 `HARBOR_SNAPSHOT`, `PLAYER_JOINED`, `EQUIPMENT_CHANGED`의 장착 상태를 관리하며 본인 저장 응답과 실시간 변경이 중복 반영되거나 이전 연결의 응답이 최신 상태를 덮어쓰지 않게 처리한다. `HarborScene`에서 본인·상대 `Player`에 장착 값을 반영하며 `AvatarAppearance`는 발 좌표와 현재 애니메이션 프레임을 기준으로 하나의 깊이에서 몸체와 아이템을 합성한다. 월드와 미리보기는 `avatarEquipment.ts`의 배치 계산을 공유한다. 몸체와 아이템 시트·아이콘은 `public/game-assets/`, JSON 메타데이터는 `src/game/assets/`에 두어 앱 번들에 포함한다. 아이템 창을 연 상태에서 연결이 끊기면 편집값을 보존하고 스냅샷을 다시 받을 때까지 저장을 잠근다. 동일 계정 연결 교체와 세션 종료 시 창을 정리한다.
 
 ## 맵과 에셋
 

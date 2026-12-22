@@ -1,7 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import HarborPanel from '../features/harbor/HarborPanel'
 import type { HarborPanelKind } from '../features/harbor/HarborPanel'
 import PhaserGame from '../game/PhaserGame'
+import type { PhaserGameHandle } from '../game/PhaserGame'
+import type { Equipment } from '../features/avatar/equipment'
+import type { ConnectionStatus } from '../network/harborConnection'
 import '../styles/harbor.css'
 
 interface HarborPageProps {
@@ -14,15 +17,42 @@ interface HarborPageProps {
 
 export default function HarborPage({ status, displayName, playerId, onLogout, onSessionExpired }: HarborPageProps) {
   const [openPanel, setOpenPanel] = useState<HarborPanelKind | null>(null)
+  const [equipment, setEquipment] = useState<Equipment | null>(null)
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting')
+  const gameRef = useRef<PhaserGameHandle>(null)
+
+  function handleConnectionStatus(next: ConnectionStatus) {
+    setConnectionStatus(next)
+    if (next === 'connected') return
+
+    if (next === 'replaced' || next === 'expired' || next === 'left') {
+      setEquipment(null)
+      setOpenPanel(null)
+    } else {
+      // 재접속 중에는 아이템 창의 편집 내용을 보존한다.
+      setOpenPanel((panel) => panel === 'items' ? panel : null)
+    }
+  }
+
+  async function saveEquipment(draft: Equipment, signal: AbortSignal) {
+    const game = gameRef.current
+    if (!game) throw new Error('항구 연결을 확인해 주세요.')
+    await game.saveEquipment(draft, signal)
+  }
+
+  const equipmentStatus = connectionStatus === 'connected' ? 'ready' : connectionStatus === 'error' ? 'error' : 'loading'
 
   return (
     <main className="harbor-page" aria-label="코디버스 항구">
       <PhaserGame
+        ref={gameRef}
         playerId={playerId}
         inputEnabled={status !== 'logging-out' && openPanel === null}
         loggingOut={status === 'logging-out'}
         onOpenPanel={setOpenPanel}
         onSessionExpired={onSessionExpired}
+        onConnectionStatus={handleConnectionStatus}
+        onEquipment={setEquipment}
       />
 
       <header className="harbor-header">
@@ -51,7 +81,18 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
         </section>
       </header>
 
-      {openPanel && <HarborPanel panel={openPanel} onClose={() => setOpenPanel(null)} />}
+      {openPanel && (
+        <HarborPanel
+          panel={openPanel}
+          onClose={() => setOpenPanel(null)}
+          equipment={equipment}
+          equipmentStatus={equipmentStatus}
+          onRetryEquipment={() => gameRef.current?.refreshEquipment()}
+          onSave={saveEquipment}
+          onSaved={() => setOpenPanel(null)}
+          onSessionExpired={onSessionExpired}
+        />
+      )}
     </main>
   )
 }

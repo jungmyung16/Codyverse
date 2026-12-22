@@ -1,7 +1,8 @@
 import * as Phaser from 'phaser'
 import harborMapUrl from '../../../../shared/maps/harbor.json?url'
-import { Player, PLAYER_FRAME_SIZE, PLAYER_TEXTURE } from '../entities/Player'
+import { Player } from '../entities/Player'
 import { RemotePlayer } from '../entities/RemotePlayer'
+import { AVATAR_SHEETS } from '../systems/avatarEquipment'
 import type { HarborConnection } from '../../network/harborConnection'
 import type { HarborMessage, HarborSnapshot, MovementState, PlayerState } from '../../network/harborMessages'
 import { canStandAt } from '../systems/harborCollision'
@@ -69,10 +70,12 @@ export class HarborScene extends Phaser.Scene {
       })
     }
 
-    this.load.spritesheet(PLAYER_TEXTURE, '/game-assets/avatar/harbor-spirit/body.png', {
-      frameWidth: PLAYER_FRAME_SIZE,
-      frameHeight: PLAYER_FRAME_SIZE,
-    })
+    for (const sheet of AVATAR_SHEETS) {
+      this.load.spritesheet(sheet.key, sheet.url, {
+        frameWidth: sheet.frameWidth,
+        frameHeight: sheet.frameHeight,
+      })
+    }
   }
 
   create() {
@@ -80,7 +83,7 @@ export class HarborScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.DESTROY, this.cleanup, this)
 
     try {
-      if (!this.cache.tilemap.exists(MAP_KEY) || !this.textures.exists(PLAYER_TEXTURE)) {
+      if (!this.cache.tilemap.exists(MAP_KEY) || AVATAR_SHEETS.some((sheet) => !this.textures.exists(sheet.key))) {
         throw new Error('공용 맵 또는 아바타 리소스가 없습니다.')
       }
 
@@ -161,6 +164,9 @@ export class HarborScene extends Phaser.Scene {
       case 'WAVE':
         (message.payload.playerId === this.selfId ? this.player : this.remotePlayers.get(message.payload.playerId))?.wave()
         break
+      case 'EQUIPMENT_CHANGED':
+        (message.payload.playerId === this.selfId ? this.player : this.remotePlayers.get(message.payload.playerId))?.setEquipment(message.payload.equipment)
+        break
     }
   }
 
@@ -179,6 +185,7 @@ export class HarborScene extends Phaser.Scene {
     }
     this.player.setDisplayName(self.displayName)
     this.player.applyState(self)
+    this.player.setEquipment(self.equipment)
     this.lastSent = this.player.getState()
     this.lastSentAt = performance.now()
 
@@ -203,6 +210,7 @@ export class HarborScene extends Phaser.Scene {
     }
     player.setDisplayName(state.displayName)
     player.snap(state)
+    player.setEquipment(state.equipment)
     player.setNameResolution(this.cameras.main.zoom)
   }
 

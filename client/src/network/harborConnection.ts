@@ -1,5 +1,7 @@
 import { getSession } from '../api/auth'
+import { saveEquipment as saveAvatarEquipment } from '../api/avatar'
 import { ApiError, apiUrl } from '../api/http'
+import type { Equipment } from '../features/avatar/equipment'
 import { readHarborMessage } from './harborMessages'
 import type { HarborMessage, HarborSnapshot, MovementState, PlayerState } from './harborMessages'
 
@@ -25,6 +27,7 @@ export class HarborConnection {
   private socket?: WebSocket
   private timer?: number
   private sessionRequest?: AbortController
+  private equipmentRequest?: AbortController
   private status: ConnectionStatus = 'connecting'
   private attempts = 0
   private joined = false
@@ -32,6 +35,7 @@ export class HarborConnection {
   private disposed = false
   private seq = 0
   private correctedSeq = -1
+  private equipmentRevision = 0
   private snapshot?: HarborSnapshot
   private readonly players = new Map<string, PlayerState>()
 
@@ -97,6 +101,7 @@ export class HarborConnection {
         return
       }
       this.snapshot = payload
+      this.equipmentRevision++
       this.players.clear()
       for (const player of payload.players) {
         if (player.playerId !== payload.self.playerId) this.players.set(player.playerId, player)
@@ -128,6 +133,17 @@ export class HarborConnection {
       case 'PLAYER_LEFT':
         this.players.delete(message.payload.playerId)
         break
+      case 'EQUIPMENT_CHANGED': {
+        const { playerId, equipment } = message.payload
+        if (playerId === this.options.playerId) {
+          this.snapshot.self = { ...this.snapshot.self, equipment }
+          this.equipmentRevision++
+        } else {
+          const player = this.players.get(playerId)
+          if (player) this.players.set(playerId, { ...player, equipment })
+        }
+        break
+      }
       case 'POSITION_CORRECTED': {
         if (message.payload.seq <= this.correctedSeq) return
         const { seq, ...movement } = message.payload
@@ -142,6 +158,8 @@ export class HarborConnection {
   private closeSocket() {
     window.clearTimeout(this.timer)
     this.timer = undefined
+    this.equipmentRequest?.abort()
+    this.equipmentRequest = undefined
     const socket = this.socket
     this.socket = undefined
     this.snapshot = undefined
@@ -208,6 +226,40 @@ export class HarborConnection {
 
   wave() {
     if (this.canSend()) this.socket?.send(JSON.stringify({ type: 'WAVE', payload: {} }))
+  }
+
+  async saveEquipment(equipment: Equipment, signal: AbortSignal) {
+    const socket = this.socket
+    const revision = this.equipmentRevision
+    if (!socket || !this.snapshot || !this.canSend() || this.suspended || signal.aborted || this.equipmentRequest) {
+      throw new Error('항구 연결을 확인한 뒤 다시 적용해 주세요.')
+    }
+
+    const request = new AbortController()
+    this.equipmentRequest = request
+    const abort = () => request.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      const saved = await saveAvatarEquipment(equipment, request.signal)
+      if (request.signal.aborted || this.socket !== socket || !this.snapshot || !this.canSend() || this.suspended) {
+        throw new Error('항구 연결이 바뀌었어요. 저장 상태를 다시 확인해 주세요.')
+      }
+
+      // 변경 이벤트가 먼저 도착했다면 최신 실시간 상태를 보존한다.
+      if (this.equipmentRevision === revision) {
+        this.receive({ type: 'EQUIPMENT_CHANGED', payload: { playerId: this.options.playerId, equipment: saved } })
+      }
+    } finally {
+      signal.removeEventListener('abort', abort)
+      if (this.equipmentRequest === request) this.equipmentRequest = undefined
+    }
+  }
+
+  refreshEquipment() {
+    if (this.disposed || this.suspended) return
+    // 저장 결과가 불확실할 때 새 스냅샷으로 서버의 최신 상태를 확인한다.
+    if (this.status === 'connected') this.failSocket()
+    else if (this.status === 'error') this.start()
   }
 
   private canSend() {

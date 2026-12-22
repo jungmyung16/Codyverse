@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getLoginUrl, getSession, logout, recordActivity } from '../../api/auth'
 import type { Session } from '../../api/auth'
 import { ApiError } from '../../api/http'
@@ -365,11 +365,13 @@ export function useAuth() {
     }
   }, [initialCallback])
 
+  const expire = useCallback(() => actions.current?.expire(), [])
+
   return {
     state,
     login: () => actions.current?.login(),
     retry: () => actions.current?.retry(),
     logout: () => actions.current?.logout(),
-    expire: () => actions.current?.expire(),
+    expire,
   }
 }
