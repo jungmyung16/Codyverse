@@ -1,5 +1,6 @@
 package com.codyverse.server.harbor;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
@@ -26,37 +27,51 @@ public final class HarborMap {
     private final Spawn defaultSpawn;
     private final List<Spawn> spawns;
 
+    @Autowired
     public HarborMap(ObjectMapper json) throws IOException {
-        JsonNode map;
-        try (var input = new ClassPathResource("maps/harbor.json").getInputStream()) {
-            map = json.readTree(input);
-        }
+        this(readMap(json));
+    }
+
+    HarborMap(JsonNode map) {
+        require(map != null && map.isObject(), "맵 JSON 객체가 필요합니다.");
         require("orthogonal".equals(map.path("orientation").asString())
                 && map.path("infinite").isBoolean() && !map.path("infinite").asBoolean(), "유한 직교 맵이 필요합니다.");
         mapId = property(map, "mapId");
-        require("harbor".equals(mapId), "항구 맵 식별자가 올바르지 않습니다.");
-        width = positive(map, "width") * positive(map, "tilewidth");
-        height = positive(map, "height") * positive(map, "tileheight");
+        require("harbor".equals(mapId), "mapId는 harbor여야 합니다.");
+        width = pixelSize(map, "width", "tilewidth");
+        height = pixelSize(map, "height", "tileheight");
 
         var rectangles = new ArrayList<Rectangle>();
         for (JsonNode object : objects(map, "collision")) {
             require(!object.has("polygon") && !object.has("polyline") && !object.has("ellipse")
                     && !object.has("point") && !object.has("gid")
-                    && object.path("rotation").asDouble(0) == 0, "충돌 영역은 회전하지 않은 사각형이어야 합니다.");
-            rectangles.add(new Rectangle(number(object, "x"), number(object, "y"),
-                    positive(object, "width"), positive(object, "height")));
+                    && (!object.has("rotation") || number(object, "rotation") == 0),
+                    "collision 영역은 회전하지 않은 사각형이어야 합니다.");
+            double x = number(object, "x");
+            double y = number(object, "y");
+            double w = number(object, "width");
+            double h = number(object, "height");
+            require(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= width && y + h <= height,
+                    "collision 영역은 맵 내부의 유효한 사각형이어야 합니다: " + object.path("name").asString(""));
+            rectangles.add(new Rectangle(x, y, w, h));
         }
         obstacles = List.copyOf(rectangles);
-        require(!obstacles.isEmpty(), "충돌 영역이 없습니다.");
 
         var candidates = new ArrayList<Spawn>();
         Set<String> names = new HashSet<>();
         Spawn representative = null;
         for (JsonNode object : objects(map, "spawns")) {
-            require(object.path("point").asBoolean(false), "시작점은 Tiled 점 오브젝트여야 합니다.");
+            require(object.path("point").isBoolean() && object.path("point").asBoolean(),
+                    "시작점은 Tiled 점 오브젝트여야 합니다.");
             String name = string(object, "name");
-            var spawn = new Spawn(name, number(object, "x"), number(object, "y"),
-                    Direction.valueOf(property(object, "direction")));
+            String direction = property(object, "direction");
+            Direction facing;
+            try {
+                facing = Direction.valueOf(direction);
+            } catch (IllegalArgumentException ex) {
+                throw invalid(name + " 시작 방향 오류: " + direction);
+            }
+            var spawn = new Spawn(name, number(object, "x"), number(object, "y"), facing);
             require(names.add(name) && canStandAt(spawn.x, spawn.y), "잘못되었거나 중복된 시작점: " + name);
             if ("default".equals(name)) {
                 representative = spawn;
@@ -64,7 +79,7 @@ public final class HarborMap {
                 candidates.add(spawn);
             }
         }
-        require(representative != null && !candidates.isEmpty(), "대표 및 분산 시작점이 필요합니다.");
+        require(representative != null && !candidates.isEmpty(), "default 시작점과 분산 시작점이 필요합니다.");
         defaultSpawn = representative;
         spawns = candidates.stream().sorted(Comparator.comparing(Spawn::name)).toList();
     }
@@ -139,26 +154,41 @@ public final class HarborMap {
         }
     }
 
-    private static JsonNode objects(JsonNode map, String name) {
-        for (JsonNode layer : map.path("layers")) {
-            if (name.equals(layer.path("name").asString())) {
-                require("objectgroup".equals(layer.path("type").asString()) && layer.path("objects").isArray()
-                        && layer.path("x").asDouble(0) == 0 && layer.path("y").asDouble(0) == 0
-                        && layer.path("offsetx").asDouble(0) == 0 && layer.path("offsety").asDouble(0) == 0,
-                        "올바르지 않은 맵 레이어: " + name);
-                return layer.path("objects");
-            }
+    private static JsonNode readMap(ObjectMapper json) throws IOException {
+        try (var input = new ClassPathResource("maps/harbor.json").getInputStream()) {
+            return json.readTree(input);
         }
-        throw new IllegalArgumentException("맵 레이어가 없습니다: " + name);
+    }
+
+    private static JsonNode objects(JsonNode map, String name) {
+        var layer = named(map, "layers", name);
+        for (String key : List.of("x", "y", "offsetx", "offsety")) {
+            JsonNode offset = layer.path(key);
+            require(!layer.has(key) || (offset.isNumber() && offset.asDouble() == 0),
+                    name + " 레이어의 " + key + " 값은 0이어야 합니다.");
+        }
+        JsonNode objects = layer.path("objects");
+        require("objectgroup".equals(layer.path("type").asString()) && objects.isArray() && !objects.isEmpty(),
+                name + " 레이어에 객체가 필요합니다.");
+        return objects;
     }
 
     private static String property(JsonNode object, String name) {
-        for (JsonNode property : object.path("properties")) {
-            if (name.equals(property.path("name").asString())) {
-                return string(property, "value");
+        return string(named(object, "properties", name), "value");
+    }
+
+    private static JsonNode named(JsonNode node, String field, String name) {
+        JsonNode items = node.path(field);
+        require(items.isArray(), field + " 배열 누락: " + name);
+        JsonNode found = null;
+        for (JsonNode item : items) {
+            if (name.equals(item.path("name").asString(""))) {
+                require(found == null, field + " 중복: " + name);
+                found = item;
             }
         }
-        throw new IllegalArgumentException("맵 프로퍼티가 없습니다: " + name);
+        require(found != null, field + " 항목 누락: " + name);
+        return found;
     }
 
     private static String string(JsonNode node, String name) {
@@ -173,15 +203,26 @@ public final class HarborMap {
         return value.asDouble();
     }
 
-    private static double positive(JsonNode node, String name) {
-        double value = number(node, name);
-        require(value > 0, "양수여야 합니다: " + name);
-        return value;
+    private static int positiveInt(JsonNode node, String name) {
+        JsonNode value = node.path(name);
+        require(value.isIntegralNumber() && value.canConvertToInt() && value.asInt() > 0,
+                name + " 값은 양의 정수여야 합니다.");
+        return value.asInt();
+    }
+
+    private static int pixelSize(JsonNode map, String size, String tileSize) {
+        long pixels = (long) positiveInt(map, size) * positiveInt(map, tileSize);
+        require(pixels <= Integer.MAX_VALUE, size + " 픽셀 크기가 허용 범위를 벗어났습니다.");
+        return (int) pixels;
     }
 
     private static void require(boolean valid, String message) {
         if (!valid) {
-            throw new IllegalArgumentException(message);
+            throw invalid(message);
         }
+    }
+
+    private static IllegalArgumentException invalid(String message) {
+        return new IllegalArgumentException("maps/harbor.json: " + message);
     }
 }

@@ -100,6 +100,14 @@ class AvatarEquipmentTest {
             assertSaved(first, FIRST);
             assertThat(equipment.getEquipment(playerId)).isEqualTo(FIRST);
             assertThat(equipment.getEquipment(otherId)).isEqualTo(EMPTY);
+            var entry = get(first, "/api/harbor/entry");
+            assertThat(entry.statusCode()).isEqualTo(200);
+            assertThat(json.readTree(entry.body()).get("equipment"))
+                    .isEqualTo(json.readTree(json.writeValueAsString(FIRST)));
+            var otherEntry = get(other, "/api/harbor/entry");
+            assertThat(otherEntry.statusCode()).isEqualTo(200);
+            assertThat(json.readTree(otherEntry.body()).get("equipment"))
+                    .isEqualTo(json.readTree(json.writeValueAsString(EMPTY)));
 
             var partial = new Equipment(null, "face_square_glasses", "hand_coffee");
             assertSaved(first, partial);

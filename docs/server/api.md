@@ -28,7 +28,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 | `POST /api/session/activity` | CSRF 헤더, 본문 없음 | `200`과 `{ expiresAt }`, 세션 쿠키 갱신 |
 | `GET /api/csrf` | 없음 | `200`과 `{ headerName, token }` |
 | `POST /logout` | CSRF 헤더 | `204`와 세션·열린 연결 종료 |
-| `GET /api/harbor/entry` | 없음 | 초기 산책 배포에 사용하는 `200`과 `{ mapId, x, y, direction, equipment }`. 좌표는 기본 부두 시작점이다. |
+| `GET /api/harbor/entry` | 없음 | 초기 산책 배포에 사용하는 `200`과 `{ mapId, x, y, direction, equipment }`. 좌표는 기본 부두 시작점이며 `equipment`는 로그인한 사용자의 저장된 코디로, 빈 슬롯은 `null`이다. |
 | `GET /api/avatar/items` | 없음 | `200`과 `{ items: [{ id, name, slotType }] }` |
 | `PUT /api/avatar/equipment` | `{ hat, faceAccessory, handheld }` | `200`과 저장된 세 슬롯의 값을 담은 동일 형식의 객체 |
 | `GET /api/questions/today` | 없음 | `200`과 `{ question: { id, questionDate, body } }`. 등록된 질문이 없으면 `{ question: null }`. |
