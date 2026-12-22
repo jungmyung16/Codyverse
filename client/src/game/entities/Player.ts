@@ -1,20 +1,14 @@
 import type * as Phaser from 'phaser'
+import { DIRECTIONS } from '../../network/harborMessages'
+import type { Direction, MovementState } from '../../network/harborMessages'
 import { moveWithCollisions } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize, Position } from '../systems/harborCollision'
 
 export const PLAYER_TEXTURE = 'harbor-spirit'
 export const PLAYER_FRAME_SIZE = 32
 
-// 항구 정령 스프라이트 시트의 방향별 행은 DOWN, LEFT, RIGHT, UP 순서다.
-const DIRECTIONS = ['DOWN', 'LEFT', 'RIGHT', 'UP'] as const
-export type Direction = (typeof DIRECTIONS)[number]
-
 const FRAMES_PER_DIRECTION = 10
 const MOVEMENT_SPEED = 80
-
-export function isDirection(value: unknown): value is Direction {
-  return DIRECTIONS.some((direction) => direction === value)
-}
 
 export interface PlayerSpawn extends Position {
   direction: Direction
@@ -25,6 +19,7 @@ export class Player {
   private readonly nameLabel: Phaser.GameObjects.Text
   private direction: Direction
   private moving = false
+  private waving = false
 
   constructor(scene: Phaser.Scene, spawn: PlayerSpawn, displayName: string, nameDepth: number) {
     this.direction = spawn.direction
@@ -43,6 +38,7 @@ export class Player {
       align: 'center',
     }).setOrigin(0.5, 1).setDepth(nameDepth)
 
+    this.sprite.on('animationcomplete', this.finishWave)
     this.playAnimation()
   }
 
@@ -51,6 +47,7 @@ export class Player {
       const firstFrame = index * FRAMES_PER_DIRECTION
       const idle = `${PLAYER_TEXTURE}-${direction}-idle`
       const walk = `${PLAYER_TEXTURE}-${direction}-walk`
+      const wave = `${PLAYER_TEXTURE}-${direction}-wave`
 
       if (!scene.anims.exists(idle)) {
         scene.anims.create({
@@ -69,6 +66,15 @@ export class Player {
           repeat: -1,
         })
       }
+
+      if (!scene.anims.exists(wave)) {
+        scene.anims.create({
+          key: wave,
+          frames: scene.anims.generateFrameNumbers(PLAYER_TEXTURE, { start: firstFrame + 6, end: firstFrame + 9 }),
+          frameRate: 6,
+          repeat: 0,
+        })
+      }
     })
   }
 
@@ -82,11 +88,38 @@ export class Player {
     }
   }
 
+  getState(): MovementState {
+    return { x: this.sprite.x, y: this.sprite.y, direction: this.direction, moving: this.moving }
+  }
+
+  applyState(state: MovementState) {
+    this.direction = state.direction
+    this.moving = state.moving
+    this.sprite.setPosition(state.x, state.y).setDepth(state.y)
+    this.nameLabel.setPosition(state.x, state.y - 34)
+    this.playAnimation()
+  }
+
+  stop() {
+    this.moving = false
+    this.playAnimation()
+  }
+
+  wave() {
+    if (this.waving) return
+    this.waving = true
+    this.sprite.play(`${PLAYER_TEXTURE}-${this.direction}-wave`)
+  }
+
+  private finishWave = () => {
+    this.waving = false
+    this.playAnimation()
+  }
+
   update(input: Position, delta: number, mapSize: MapSize, obstacles: readonly CollisionRectangle[]) {
     const length = Math.hypot(input.x, input.y)
     if (length === 0) {
-      this.moving = false
-      this.playAnimation()
+      this.stop()
       return
     }
 
@@ -114,6 +147,13 @@ export class Player {
   }
 
   private playAnimation() {
+    if (this.waving) return
     this.sprite.play(`${PLAYER_TEXTURE}-${this.direction}-${this.moving ? 'walk' : 'idle'}`, true)
+  }
+
+  destroy() {
+    this.sprite.off('animationcomplete', this.finishWave)
+    this.sprite.destroy()
+    this.nameLabel.destroy()
   }
 }

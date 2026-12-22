@@ -1,11 +1,15 @@
 import * as Phaser from 'phaser'
 import harborMapUrl from '../../../../shared/maps/harbor.json?url'
-import { isDirection, Player, PLAYER_FRAME_SIZE, PLAYER_TEXTURE } from '../entities/Player'
+import { Player, PLAYER_FRAME_SIZE, PLAYER_TEXTURE } from '../entities/Player'
+import { RemotePlayer } from '../entities/RemotePlayer'
+import type { HarborConnection } from '../../network/harborConnection'
+import type { HarborMessage, HarborSnapshot, MovementState, PlayerState } from '../../network/harborMessages'
 import { canStandAt } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize } from '../systems/harborCollision'
 import { MovementInput } from '../systems/MovementInput'
 
 const MAP_KEY = 'harbor-map'
+const MOVE_INTERVAL_MS = 100
 const TILESETS = [
   { name: 'harbor', file: 'spritesheet.png', frameWidth: 16, frameHeight: 16 },
   { name: 'copper_spire', file: 'copper_spire.png', frameWidth: 66, frameHeight: 151 },
@@ -13,9 +17,10 @@ const TILESETS = [
 ]
 
 interface HarborSceneOptions {
-  displayName: string
+  connection: HarborConnection
   inputEnabled: boolean
   onReady: () => void
+  onAssetsReady: () => void
   onError: () => void
   onQuestionBoardNearby: (nearby: boolean) => void
   onOpenQuestionBoard: () => void
@@ -23,12 +28,20 @@ interface HarborSceneOptions {
 
 export class HarborScene extends Phaser.Scene {
   private readonly onReady: () => void
+  private readonly onAssetsReady: () => void
   private readonly onError: () => void
   private readonly onQuestionBoardNearby: (nearby: boolean) => void
   private readonly onOpenQuestionBoard: () => void
-  private displayName: string
+  private readonly connection: HarborConnection
   private inputEnabled: boolean
+  private connected = false
+  private mapReady = false
+  private renderReady = false
   private player?: Player
+  private selfId?: string
+  private readonly remotePlayers = new Map<string, RemotePlayer>()
+  private lastSent?: MovementState
+  private lastSentAt = 0
   private movementInput?: MovementInput
   private mapSize?: MapSize
   private obstacles: CollisionRectangle[] = []
@@ -38,10 +51,11 @@ export class HarborScene extends Phaser.Scene {
   constructor(options: HarborSceneOptions) {
     super('HarborScene')
     this.onReady = options.onReady
+    this.onAssetsReady = options.onAssetsReady
     this.onError = options.onError
     this.onQuestionBoardNearby = options.onQuestionBoardNearby
     this.onOpenQuestionBoard = options.onOpenQuestionBoard
-    this.displayName = options.displayName
+    this.connection = options.connection
     this.inputEnabled = options.inputEnabled
   }
 
@@ -109,29 +123,87 @@ export class HarborScene extends Phaser.Scene {
       ) throw new Error('게시판 접근 영역이 올바르지 않습니다.')
       this.questionBoardArea = new Phaser.Geom.Rectangle(board.x, board.y, board.width, board.height)
 
-      const spawn = map.getObjectLayer('spawns')?.objects.find((object) => object.name === 'default')
-      const direction: unknown = Array.isArray(spawn?.properties)
-        ? spawn.properties.find((property) => property.name === 'direction')?.value
-        : undefined
-
-      if (
-        !spawn?.point || spawn.x === undefined || spawn.y === undefined || !isDirection(direction) ||
-        !canStandAt({ x: spawn.x, y: spawn.y }, this.mapSize, this.obstacles)
-      ) throw new Error('대표 시작점이 올바르지 않습니다.')
-
-      this.player = new Player(this, { x: spawn.x, y: spawn.y, direction }, this.displayName, map.heightInPixels + 3)
-
       const camera = this.cameras.main
       camera.setBounds(0, 0, map.widthInPixels, map.heightInPixels)
-      camera.startFollow(this.player.sprite, true)
-      this.resizeCamera(this.scale.gameSize)
       this.scale.on(Phaser.Scale.Events.RESIZE, this.resizeCamera, this)
-
-      this.game.events.once(Phaser.Core.Events.POST_RENDER, this.handleFirstRender, this)
+      this.mapReady = true
+      this.onAssetsReady()
+      const snapshot = this.connection.getSnapshot()
+      if (snapshot) this.applySnapshot(snapshot)
     } catch (error) {
       console.error('항구 장면을 만들지 못했습니다.', error)
       this.onError()
     }
+  }
+
+  receive(message: HarborMessage) {
+    if (!this.mapReady) return
+    switch (message.type) {
+      case 'HARBOR_SNAPSHOT':
+        this.applySnapshot(message.payload)
+        break
+      case 'PLAYER_JOINED':
+        this.placeRemote(message.payload.player)
+        break
+      case 'PLAYER_MOVED':
+        this.remotePlayers.get(message.payload.playerId)?.setTarget(message.payload)
+        break
+      case 'PLAYER_LEFT':
+        this.remotePlayers.get(message.payload.playerId)?.destroy()
+        this.remotePlayers.delete(message.payload.playerId)
+        break
+      case 'POSITION_CORRECTED':
+        this.player?.applyState(message.payload)
+        this.lastSent = this.player?.getState()
+        this.lastSentAt = performance.now()
+        this.updateQuestionBoardNearby()
+        break
+      case 'WAVE':
+        (message.payload.playerId === this.selfId ? this.player : this.remotePlayers.get(message.payload.playerId))?.wave()
+        break
+    }
+  }
+
+  private applySnapshot(snapshot: HarborSnapshot) {
+    if (!this.mapSize || !canStandAt(snapshot.self, this.mapSize, this.obstacles)) {
+      this.onError()
+      return
+    }
+    const { self } = snapshot
+    this.selfId = self.playerId
+    this.movementInput?.setEnabled(false)
+    if (!this.player) {
+      this.player = new Player(this, self, self.displayName, this.mapSize.height + 3)
+      this.cameras.main.startFollow(this.player.sprite, true)
+      this.game.events.once(Phaser.Core.Events.POST_RENDER, this.handleFirstRender, this)
+    }
+    this.player.setDisplayName(self.displayName)
+    this.player.applyState(self)
+    this.lastSent = this.player.getState()
+    this.lastSentAt = performance.now()
+
+    const present = new Set(snapshot.players.map((player) => player.playerId))
+    for (const [id, player] of this.remotePlayers) {
+      if (!present.has(id)) {
+        player.destroy()
+        this.remotePlayers.delete(id)
+      }
+    }
+    for (const player of snapshot.players) this.placeRemote(player)
+    this.resizeCamera(this.scale.gameSize)
+    this.updateQuestionBoardNearby()
+  }
+
+  private placeRemote(state: PlayerState) {
+    if (state.playerId === this.selfId || !this.mapSize) return
+    let player = this.remotePlayers.get(state.playerId)
+    if (!player) {
+      player = new RemotePlayer(this, state, state.displayName, this.mapSize.height + 3)
+      this.remotePlayers.set(state.playerId, player)
+    }
+    player.setDisplayName(state.displayName)
+    player.snap(state)
+    player.setNameResolution(this.cameras.main.zoom)
   }
 
   private createObjectLayer(map: Phaser.Tilemaps.Tilemap, layerName: string, depth?: number) {
@@ -166,11 +238,13 @@ export class HarborScene extends Phaser.Scene {
       .setZoom(zoom)
       .centerOn(this.player.sprite.x, this.player.sprite.y)
     this.player.setNameResolution(zoom)
+    for (const player of this.remotePlayers.values()) player.setNameResolution(zoom)
   }
 
   private handleFirstRender() {
-    this.movementInput = new MovementInput(this.openQuestionBoard)
-    this.movementInput.setEnabled(this.inputEnabled)
+    this.renderReady = true
+    this.movementInput = new MovementInput(this.openQuestionBoard, () => this.connection.wave(), this.stopLocal)
+    this.refreshInput()
     this.updateQuestionBoardNearby()
     this.onReady()
   }
@@ -187,7 +261,7 @@ export class HarborScene extends Phaser.Scene {
   }
 
   private openQuestionBoard = () => {
-    if (!this.inputEnabled || !this.isNearQuestionBoard()) return false
+    if (!this.inputEnabled || !this.connected || !this.isNearQuestionBoard()) return false
 
     // React가 패널을 표시하기 전에 현재 위치에서 이동을 먼저 잠근다.
     this.setInputEnabled(false)
@@ -195,26 +269,58 @@ export class HarborScene extends Phaser.Scene {
     return true
   }
 
-  setDisplayName(displayName: string) {
-    this.displayName = displayName
-    this.player?.setDisplayName(displayName)
+  setConnected(connected: boolean) {
+    this.connected = connected
+    this.refreshInput()
   }
 
   setInputEnabled(enabled: boolean) {
     this.inputEnabled = enabled
+    this.refreshInput()
+  }
+
+  private refreshInput() {
+    const enabled = this.inputEnabled && this.connected && this.renderReady
     this.movementInput?.setEnabled(enabled)
+    if (!enabled) this.stopLocal()
+  }
+
+  private stopLocal = () => {
+    this.player?.stop()
+    this.sendMovement()
+  }
+
+  private sendMovement() {
+    if (!this.connected || !this.player || !this.lastSent || !this.renderReady) return
+    const state = this.player.getState()
+    const previous = this.lastSent
+    const now = performance.now()
+    if (state.moving && now - this.lastSentAt < MOVE_INTERVAL_MS) return
+    if (!state.moving && !previous.moving && state.x === previous.x && state.y === previous.y && state.direction === previous.direction) return
+    if (this.connection.sendMove(state)) {
+      this.lastSent = state
+      this.lastSentAt = now
+    }
   }
 
   update(_time: number, delta: number) {
-    if (!this.player || !this.mapSize || !this.movementInput) return
+    for (const player of this.remotePlayers.values()) player.updateRemote(delta)
+    if (!this.player || !this.mapSize || !this.movementInput || !this.connected) return
     this.player.update(this.movementInput.getDirection(), delta, this.mapSize, this.obstacles)
+    this.sendMovement()
     this.updateQuestionBoardNearby()
   }
 
   private cleanup() {
+    this.connected = false
+    this.mapReady = false
+    this.renderReady = false
     this.movementInput?.destroy()
     this.movementInput = undefined
+    this.player?.destroy()
     this.player = undefined
+    for (const player of this.remotePlayers.values()) player.destroy()
+    this.remotePlayers.clear()
     this.mapSize = undefined
     this.obstacles = []
     this.questionBoardArea = undefined
