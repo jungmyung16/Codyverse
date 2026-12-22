@@ -26,6 +26,7 @@ export default defineConfig(({ mode }) => {
         '/api': proxy,
         '/oauth2': proxy,
         '/logout': proxy,
+        '/ws/harbor': { ...proxy, ws: true },
       },
     },
   }

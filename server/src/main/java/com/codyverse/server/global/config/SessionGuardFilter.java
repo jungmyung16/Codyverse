@@ -9,6 +9,7 @@ import jakarta.servlet.ServletRequest;
 import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.io.IOException;
 
@@ -19,10 +20,12 @@ final class SessionGuardFilter implements Filter {
 
     private final LoginSessions sessions;
     private final SecurityErrorResponseWriter writer;
+    private final RequestMatcher localLoginRequest;
 
-    SessionGuardFilter(LoginSessions sessions, SecurityErrorResponseWriter writer) {
+    SessionGuardFilter(LoginSessions sessions, SecurityErrorResponseWriter writer, RequestMatcher localLoginRequest) {
         this.sessions = sessions;
         this.writer = writer;
+        this.localLoginRequest = localLoginRequest;
     }
 
     @Override
@@ -30,7 +33,7 @@ final class SessionGuardFilter implements Filter {
             throws IOException, ServletException {
         HttpServletRequest http = (HttpServletRequest) request;
         String path = http.getRequestURI().substring(http.getContextPath().length());
-        if (!LOGIN.equals(path) && !CALLBACK.equals(path)) {
+        if (!LOGIN.equals(path) && !CALLBACK.equals(path) && !localLoginRequest.matches(http)) {
             try {
                 sessions.verifyRequest(http);
             } catch (BusinessException ex) {

@@ -93,4 +93,5 @@ logs/
 /AGENTS.md
 /docs/**/plans/
 /docs/feature-proposals.md
+/docs/local-testing.md
 /.agents/

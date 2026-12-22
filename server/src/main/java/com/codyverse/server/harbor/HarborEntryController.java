@@ -1,5 +1,9 @@
 package com.codyverse.server.harbor;
 
+import com.codyverse.server.auth.principal.CodyversePrincipal;
+import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.service.AvatarEquipmentService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -7,20 +11,19 @@ import org.springframework.web.bind.annotation.RestController;
 class HarborEntryController {
 
     private final HarborMap map;
+    private final AvatarEquipmentService equipment;
 
-    HarborEntryController(HarborMap map) {
+    HarborEntryController(HarborMap map, AvatarEquipmentService equipment) {
         this.map = map;
+        this.equipment = equipment;
     }
 
     @GetMapping("/api/harbor/entry")
-    Entry entry() {
-        var spawn = map.entrance();
-        // 코디 저장 기능 연동 전에는 세 슬롯 모두 미착용이다.
+    Entry entry(@AuthenticationPrincipal CodyversePrincipal user) {
+        var spawn = map.defaultSpawn();
         return new Entry(map.mapId(), spawn.x(), spawn.y(), spawn.direction(),
-                new Equipment(null, null, null));
+                equipment.getEquipment(user.playerId()));
     }
 
-    record Entry(String mapId, double x, double y, HarborMap.Direction direction, Equipment equipment) {}
-
-    record Equipment(String hat, String faceAccessory, String handheld) {}
+    record Entry(String mapId, double x, double y, Direction direction, Equipment equipment) {}
 }

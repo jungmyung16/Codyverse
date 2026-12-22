@@ -1,20 +1,17 @@
 import type * as Phaser from 'phaser'
+import { DIRECTIONS } from '../../network/harborMessages'
+import type { Direction, MovementState } from '../../network/harborMessages'
 import { moveWithCollisions } from '../systems/harborCollision'
 import type { CollisionRectangle, MapSize, Position } from '../systems/harborCollision'
+import { FRAMES_PER_DIRECTION, PLAYER_FRAME_SIZE, PLAYER_GROUND, PLAYER_TEXTURE } from '../systems/avatarEquipment'
+import { AvatarAppearance } from './AvatarAppearance'
+import type { Equipment } from '../../features/avatar/equipment'
 
-export const PLAYER_TEXTURE = 'harbor-spirit'
-export const PLAYER_FRAME_SIZE = 32
+export { PLAYER_TEXTURE, PLAYER_FRAME_SIZE }
+export type { Direction }
 
-// 항구 정령 스프라이트 시트의 방향별 행은 DOWN, LEFT, RIGHT, UP 순서다.
-const DIRECTIONS = ['DOWN', 'LEFT', 'RIGHT', 'UP'] as const
-export type Direction = (typeof DIRECTIONS)[number]
-
-const FRAMES_PER_DIRECTION = 10
 const MOVEMENT_SPEED = 80
-
-export function isDirection(value: unknown): value is Direction {
-  return DIRECTIONS.some((direction) => direction === value)
-}
+const NAME_OFFSET = 43
 
 export interface PlayerSpawn extends Position {
   direction: Direction
@@ -23,18 +20,26 @@ export interface PlayerSpawn extends Position {
 export class Player {
   readonly sprite: Phaser.GameObjects.Sprite
   private readonly nameLabel: Phaser.GameObjects.Text
+  private readonly appearance: AvatarAppearance
   private direction: Direction
   private moving = false
+  private waving = false
 
   constructor(scene: Phaser.Scene, spawn: PlayerSpawn, displayName: string, nameDepth: number) {
     this.direction = spawn.direction
     this.createAnimations(scene)
 
     this.sprite = scene.add.sprite(spawn.x, spawn.y, PLAYER_TEXTURE)
-      .setOrigin(16 / PLAYER_FRAME_SIZE, 31 / PLAYER_FRAME_SIZE)
+      .setOrigin(PLAYER_GROUND[0] / PLAYER_FRAME_SIZE, PLAYER_GROUND[1] / PLAYER_FRAME_SIZE)
       .setDepth(spawn.y)
+      .setVisible(false)
 
-    this.nameLabel = scene.add.text(spawn.x, spawn.y - 34, displayName, {
+    this.appearance = new AvatarAppearance(scene, spawn.x, spawn.y)
+    this.sprite.on('animationstart', this.syncAppearance)
+    this.sprite.on('animationupdate', this.syncAppearance)
+    this.sprite.once('destroy', () => this.appearance.destroy())
+
+    this.nameLabel = scene.add.text(spawn.x, spawn.y - NAME_OFFSET, displayName, {
       fontFamily: 'Pretendard, sans-serif',
       fontSize: '10px',
       color: '#fff1ce',
@@ -43,6 +48,7 @@ export class Player {
       align: 'center',
     }).setOrigin(0.5, 1).setDepth(nameDepth)
 
+    this.sprite.on('animationcomplete', this.finishWave)
     this.playAnimation()
   }
 
@@ -51,6 +57,7 @@ export class Player {
       const firstFrame = index * FRAMES_PER_DIRECTION
       const idle = `${PLAYER_TEXTURE}-${direction}-idle`
       const walk = `${PLAYER_TEXTURE}-${direction}-walk`
+      const wave = `${PLAYER_TEXTURE}-${direction}-wave`
 
       if (!scene.anims.exists(idle)) {
         scene.anims.create({
@@ -69,11 +76,28 @@ export class Player {
           repeat: -1,
         })
       }
+
+      if (!scene.anims.exists(wave)) {
+        scene.anims.create({
+          key: wave,
+          frames: scene.anims.generateFrameNumbers(PLAYER_TEXTURE, { start: firstFrame + 6, end: firstFrame + 9 }),
+          frameRate: 6,
+          repeat: 0,
+        })
+      }
     })
   }
 
   setDisplayName(displayName: string) {
     this.nameLabel.setText(displayName)
+  }
+
+  setEquipment(equipment: Equipment) {
+    this.appearance.setEquipment(equipment, Number(this.sprite.frame.name))
+  }
+
+  private syncAppearance = () => {
+    this.appearance.setFrame(Number(this.sprite.frame.name))
   }
 
   setNameResolution(zoom: number) {
@@ -82,11 +106,40 @@ export class Player {
     }
   }
 
+  getState(): MovementState {
+    return { x: this.sprite.x, y: this.sprite.y, direction: this.direction, moving: this.moving }
+  }
+
+  applyState(state: MovementState) {
+    this.direction = state.direction
+    this.moving = state.moving
+    this.sprite.setPosition(state.x, state.y).setDepth(state.y)
+    this.appearance.setPosition(state.x, state.y)
+    this.nameLabel.setPosition(state.x, state.y - NAME_OFFSET)
+    this.playAnimation()
+  }
+
+  stop() {
+    this.moving = false
+    this.playAnimation()
+  }
+
+  wave() {
+    if (this.waving) return
+    this.waving = true
+    this.sprite.play(`${PLAYER_TEXTURE}-${this.direction}-wave`)
+    this.syncAppearance()
+  }
+
+  private finishWave = () => {
+    this.waving = false
+    this.playAnimation()
+  }
+
   update(input: Position, delta: number, mapSize: MapSize, obstacles: readonly CollisionRectangle[]) {
     const length = Math.hypot(input.x, input.y)
     if (length === 0) {
-      this.moving = false
-      this.playAnimation()
+      this.stop()
       return
     }
 
@@ -107,13 +160,22 @@ export class Player {
     this.moving = previous.x !== next.x || previous.y !== next.y
     if (this.moving) {
       this.sprite.setPosition(next.x, next.y).setDepth(next.y)
-      this.nameLabel.setPosition(next.x, next.y - 34)
+      this.appearance.setPosition(next.x, next.y)
+      this.nameLabel.setPosition(next.x, next.y - NAME_OFFSET)
     }
 
     this.playAnimation()
   }
 
   private playAnimation() {
+    if (this.waving) return
     this.sprite.play(`${PLAYER_TEXTURE}-${this.direction}-${this.moving ? 'walk' : 'idle'}`, true)
+    this.syncAppearance()
+  }
+
+  destroy() {
+    this.sprite.off('animationcomplete', this.finishWave)
+    this.sprite.destroy()
+    this.nameLabel.destroy()
   }
 }

@@ -3,6 +3,8 @@ package com.codyverse.server.auth;
 import com.codyverse.server.auth.handler.OAuth2SuccessHandler;
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.auth.session.LoginSessions;
+import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +42,8 @@ class SessionApiTest {
 
     @MockitoBean
     private Clock clock;
+    @MockitoBean
+    private AvatarEquipmentService equipment;
 
     private MockMvc mvc;
     private MockHttpSession session;
@@ -89,6 +93,7 @@ class SessionApiTest {
 
     @Test
     void harborEntryUsesDefaultSpawnAndEmptyEquipment(@Autowired ObjectMapper json) throws Exception {
+        when(equipment.getEquipment(42L)).thenReturn(Equipment.EMPTY);
         var map = json.readTree(new ClassPathResource("maps/harbor.json").getContentAsByteArray());
         var spawn = map.get("layers").valueStream()
                 .filter(layer -> "spawns".equals(layer.path("name").asString()))

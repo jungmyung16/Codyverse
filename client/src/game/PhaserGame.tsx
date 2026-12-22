@@ -1,29 +1,57 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import type { Ref } from 'react'
 import type { Game } from 'phaser'
 import type { HarborScene } from './scenes/HarborScene'
 import type { HarborPanelKind } from '../features/harbor/HarborPanel'
+import { HarborConnection } from '../network/harborConnection'
+import type { ConnectionStatus } from '../network/harborConnection'
+import type { Equipment } from '../features/avatar/equipment'
 
 const LOAD_TIMEOUT_MS = 15_000
 
-interface PhaserGameProps {
-  displayName: string
-  inputEnabled: boolean
-  onOpenPanel: (panel: HarborPanelKind) => void
+export interface PhaserGameHandle {
+  saveEquipment: (equipment: Equipment, signal: AbortSignal) => Promise<void>
+  refreshEquipment: () => void
 }
 
-export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: PhaserGameProps) {
+interface PhaserGameProps {
+  ref?: Ref<PhaserGameHandle>
+  playerId: string
+  inputEnabled: boolean
+  loggingOut: boolean
+  onOpenPanel: (panel: HarborPanelKind | null) => void
+  onSessionExpired: () => void
+  onEquipment: (equipment: Equipment) => void
+  onConnectionStatus: (status: ConnectionStatus) => void
+}
+
+export default function PhaserGame({ ref, playerId, inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus }: PhaserGameProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HarborScene | null>(null)
-  const sceneOptions = useRef({ displayName, inputEnabled, onOpenPanel })
+  const connectionRef = useRef<HarborConnection | null>(null)
+  const sceneOptions = useRef({ inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting')
   const [attempt, setAttempt] = useState(0)
   const [nearQuestionBoard, setNearQuestionBoard] = useState(false)
+  const [requestError, setRequestError] = useState('')
+
+  useImperativeHandle(ref, () => ({
+    async saveEquipment(equipment, signal) {
+      const connection = connectionRef.current
+      if (!connection) throw new Error('항구 연결을 확인해 주세요.')
+      await connection.saveEquipment(equipment, signal)
+    },
+    refreshEquipment() {
+      connectionRef.current?.refreshEquipment()
+    },
+  }), [])
 
   useEffect(() => {
-    sceneOptions.current = { displayName, inputEnabled, onOpenPanel }
-    sceneRef.current?.setDisplayName(displayName)
+    sceneOptions.current = { inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus }
     sceneRef.current?.setInputEnabled(inputEnabled)
-  }, [displayName, inputEnabled, onOpenPanel])
+    connectionRef.current?.setSuspended(loggingOut)
+  }, [inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus])
 
   useEffect(() => {
     const host = hostRef.current
@@ -32,8 +60,42 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
     let disposed = false
     let failed = false
     let game: Game | undefined
+    let connected = false
+    const connection = new HarborConnection({
+      playerId,
+      onStatus: (next) => {
+        if (disposed || failed) return
+        connected = next === 'connected'
+        sceneRef.current?.setConnected(connected)
+        setConnectionStatus(next)
+        sceneOptions.current.onConnectionStatus(next)
+        if (!connected) {
+          setRequestError('')
+        }
+        if (next === 'expired') sceneOptions.current.onSessionExpired()
+      },
+      onMessage: (message) => {
+        if (disposed || failed) return
+        if (message.type === 'ERROR') setRequestError(message.payload.message)
+        try {
+          sceneRef.current?.receive(message)
+          if (message.type === 'HARBOR_SNAPSHOT') {
+            sceneOptions.current.onEquipment(message.payload.self.equipment)
+          } else if (message.type === 'EQUIPMENT_CHANGED' && message.payload.playerId === playerId) {
+            sceneOptions.current.onEquipment(message.payload.equipment)
+          }
+        } catch (error) {
+          console.error('항구 이벤트를 반영하지 못했습니다.', error)
+          handleError()
+        }
+      },
+    })
+    connectionRef.current = connection
 
     function destroyGame() {
+      connection.destroy()
+      connectionRef.current = null
+      sceneRef.current?.setConnected(false)
       sceneRef.current?.setInputEnabled(false)
       sceneRef.current = null
       game?.destroy(true)
@@ -42,7 +104,6 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
 
     function handleReady() {
       if (disposed || failed) return
-      window.clearTimeout(loadTimer)
       setStatus('ready')
     }
 
@@ -53,6 +114,8 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
       destroyGame()
       setNearQuestionBoard(false)
       setStatus('error')
+      sceneOptions.current.onConnectionStatus('error')
+      sceneOptions.current.onOpenPanel(null)
     }
 
     const loadTimer = window.setTimeout(handleError, LOAD_TIMEOUT_MS)
@@ -67,9 +130,10 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
         if (disposed || failed || !hostElement.isConnected) return
 
         const harborScene = new HarborScene({
-          displayName: sceneOptions.current.displayName,
+          connection,
           inputEnabled: sceneOptions.current.inputEnabled,
           onReady: handleReady,
+          onAssetsReady: () => window.clearTimeout(loadTimer),
           onError: handleError,
           onQuestionBoardNearby: (nearby) => {
             if (!disposed && !failed) setNearQuestionBoard(nearby)
@@ -79,6 +143,7 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
           },
         })
         sceneRef.current = harborScene
+        harborScene.setConnected(connected)
 
         game = new Phaser.Game({
           type: Phaser.AUTO,
@@ -104,62 +169,96 @@ export default function PhaserGame({ displayName, inputEnabled, onOpenPanel }: P
       }
     }
 
-    void startGame(host)
+    // StrictMode의 초기 효과 정리가 끝난 뒤 실제 연결을 시작한다.
+    queueMicrotask(() => {
+      if (disposed || failed) return
+      connection.setSuspended(sceneOptions.current.loggingOut)
+      connection.start()
+      void startGame(host)
+    })
 
     return () => {
       disposed = true
       window.clearTimeout(loadTimer)
       destroyGame()
     }
-  }, [attempt])
+  }, [attempt, playerId])
 
   function retry() {
-    setNearQuestionBoard(false)
-    setStatus('loading')
-    setAttempt((previous) => previous + 1)
+    if (loggingOut) return
+    setRequestError('')
+    if (status === 'error') {
+      setNearQuestionBoard(false)
+      setConnectionStatus('connecting')
+      setStatus('loading')
+      setAttempt((previous) => previous + 1)
+    } else {
+      connectionRef.current?.start()
+    }
   }
 
+  const ready = status === 'ready' && connectionStatus === 'connected'
+  const canInteract = ready && inputEnabled && !loggingOut
+  const showCanvas = status === 'ready' && connectionStatus !== 'left' && connectionStatus !== 'replaced'
+
   function openItems() {
-    if (status !== 'ready' || !inputEnabled) return
+    if (!canInteract) return
     sceneRef.current?.setInputEnabled(false)
     onOpenPanel('items')
   }
 
+  function leave() {
+    sceneRef.current?.setInputEnabled(false)
+    connectionRef.current?.leave()
+  }
+
+  const message = status === 'error' ? '항구를 불러오지 못했어요.'
+    : connectionStatus === 'error' ? '항구에 연결하지 못했어요.'
+    : connectionStatus === 'replaced' ? '다른 창에서 접속했어요.'
+    : connectionStatus === 'left' ? '항구에서 나왔어요.'
+    : connectionStatus === 'reconnecting' ? '연결이 끊겼어요. 다시 연결하고 있어요.'
+    : connectionStatus === 'expired' ? '로그인 시간이 만료되었어요.'
+    : '항구를 불러오고 있어요.'
+  const canRetry = status === 'error' || connectionStatus === 'error' || connectionStatus === 'replaced' || connectionStatus === 'left'
+
   return (
-    <div className="harbor-stage">
+    <div className="harbor-stage" data-connection={connectionStatus}>
       <div
         key={attempt}
         ref={hostRef}
-        className={`harbor-canvas${status === 'ready' ? ' harbor-canvas--ready' : ''}`}
+        className={`harbor-canvas${showCanvas ? ' harbor-canvas--ready' : ''}`}
         aria-hidden="true"
       />
 
-      {status === 'loading' && (
-        <div className="harbor-stage-message" role="status">
-          항구를 불러오고 있어요.
-        </div>
-      )}
-
-      {status === 'error' && (
+      {!ready && (
         <div className="harbor-stage-message">
-          <p role="alert">항구를 불러오지 못했어요.</p>
-          <button className="harbor-button" type="button" onClick={retry}>
-            다시 시도
-          </button>
+          <p role={canRetry ? 'alert' : 'status'}>{message}</p>
+          {canRetry && (
+            <button className="harbor-button" type="button" onClick={retry} disabled={loggingOut}>
+              {connectionStatus === 'replaced' || connectionStatus === 'left' ? '다시 입장' : '다시 시도'}
+            </button>
+          )}
         </div>
       )}
 
-      {status === 'ready' && (
+      {ready && (
         <>
-          {inputEnabled && nearQuestionBoard && (
+          {canInteract && nearQuestionBoard && (
             <div className="harbor-interaction-hint" role="status">
               <kbd>E</kbd>
               <span>오늘의 질문</span>
             </div>
           )}
-          <button className="harbor-button harbor-items-button" type="button" disabled={!inputEnabled} onClick={openItems}>
-            아이템
-          </button>
+          {requestError && (
+            <div className="harbor-request-error" role="alert">
+              {requestError}
+              <button type="button" className="harbor-button" onClick={() => setRequestError('')}>닫기</button>
+            </div>
+          )}
+          <div className="harbor-actions">
+            <button className="harbor-button" type="button" disabled={!canInteract} onClick={leave}>항구 나가기</button>
+            <button className="harbor-button" type="button" disabled={!canInteract} onClick={openItems}>아이템</button>
+          </div>
         </>
       )}
     </div>
