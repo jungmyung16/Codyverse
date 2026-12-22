@@ -45,14 +45,28 @@
   pointer-events: none;
 }
 
+.harbor-hud-left {
+  flex: 0 1 360px;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  justify-items: start;
+}
+
 .harbor-guide,
 .harbor-account,
+.harbor-chat,
 .harbor-stage-message {
   padding: 12px 16px;
   border: 3px solid var(--color-ink);
   border-radius: 6px;
   background-color: var(--color-cream);
   box-shadow: 0 4px 0 var(--color-ink), inset 0 0 0 2px #ffe0a2;
+}
+
+.harbor-guide {
+  max-width: 100%;
 }
 
 .harbor-title {
@@ -68,8 +82,135 @@
 }
 
 .harbor-account {
-  max-width: min(460px, 100%);
+  min-width: 0;
+  max-width: min(460px, 50%);
   pointer-events: auto;
+}
+
+.harbor-chat {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px 12px;
+  pointer-events: auto;
+}
+
+.harbor-chat-title {
+  font-family: var(--font-heading);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.harbor-chat-log {
+  height: clamp(96px, 22dvh, 208px);
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  padding: 8px;
+  border: 2px solid var(--color-wood);
+  border-radius: 3px;
+  background: rgb(255 241 206 / 70%);
+  font-size: 13px;
+}
+
+.harbor-chat-log ol {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.harbor-chat-log li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.harbor-chat-name {
+  margin-right: 6px;
+  color: var(--color-ink);
+  font-weight: 700;
+}
+
+.harbor-chat-name--self {
+  color: var(--color-action);
+}
+
+.harbor-chat-body {
+  white-space: pre-wrap;
+}
+
+.harbor-chat-empty,
+.harbor-chat-progress,
+.harbor-chat-target {
+  font-size: 12px;
+  color: #6d5147;
+}
+
+.harbor-chat-composer {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.harbor-chat-channels,
+.harbor-chat-input-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  align-items: center;
+}
+
+.harbor-chat-channels .harbor-choice {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+
+.harbor-chat-target {
+  margin-left: auto;
+  text-align: right;
+}
+
+.harbor-chat-input {
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 2px solid var(--color-ink);
+  border-radius: 4px;
+  background: #fff9e8;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.harbor-chat-send {
+  min-height: 36px;
+  font-size: 13px;
+  padding: 5px 9px;
+}
+
+.harbor-chat-send[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.harbor-chat-notice {
+  color: #8b3429;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.harbor-chat-log:focus-visible,
+.harbor-chat-input:focus-visible {
+  outline: 2px solid var(--color-action);
+  outline-offset: 2px;
 }
 
 .harbor-account-row {
@@ -401,8 +542,14 @@
     gap: 12px;
   }
 
+  .harbor-hud-left {
+    flex: 0 0 auto;
+    width: min(360px, 100%);
+  }
+
   .harbor-account {
     align-self: flex-end;
+    max-width: 100%;
   }
 
   .harbor-interaction-hint {
@@ -411,5 +558,39 @@
 
   .harbor-panel-body {
     padding: 16px;
+  }
+}
+
+/* 모달이 열려도 왼쪽 채팅 내역이 화면에 남도록 읽기 영역을 확보한다. */
+.harbor-page:has(.harbor-panel[open]) .harbor-chat-composer {
+  display: none;
+}
+
+@media (min-width: 1180px) {
+  .harbor-page:has(.harbor-panel[open]) .harbor-panel {
+    inset: 16px 16px 16px 396px;
+    max-width: calc(100% - 412px);
+  }
+}
+
+@media (max-width: 1179px) {
+  .harbor-page:has(.harbor-panel[open]) .harbor-hud-left .harbor-guide {
+    display: none;
+  }
+
+  .harbor-page:has(.harbor-panel[open]) .harbor-chat-log {
+    height: clamp(60px, 15dvh, 140px);
+  }
+
+  .harbor-page:has(.harbor-panel[open]) .harbor-panel {
+    --chat-reserved-height: clamp(150px, 32dvh, 235px);
+    inset: var(--chat-reserved-height) 16px 16px;
+    max-height: calc(100dvh - var(--chat-reserved-height) - 16px);
+  }
+}
+
+@media (max-width: 640px) {
+  .harbor-page:has(.harbor-panel[open]) .harbor-panel {
+    --chat-reserved-height: clamp(200px, 42dvh, 300px);
   }
 }

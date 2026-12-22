@@ -5,7 +5,7 @@ const MOVEMENT_KEYS = new Set([
 
 function isEditable(target: EventTarget | null) {
   return target instanceof HTMLElement && (
-    target.isContentEditable || target.matches('input, textarea, select')
+    target.isContentEditable || target.matches('input, textarea, select') || target.closest('[data-game-input]') !== null
   )
 }
 

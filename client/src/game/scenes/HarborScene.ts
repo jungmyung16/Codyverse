@@ -170,6 +170,16 @@ export class HarborScene extends Phaser.Scene {
     }
   }
 
+  showChatBubble(playerId: string, body: string, expiresAt: number) {
+    const player = playerId === this.selfId ? this.player : this.remotePlayers.get(playerId)
+    player?.showChatBubble(body, expiresAt)
+  }
+
+  private clearChatBubbles() {
+    this.player?.clearChatBubble()
+    for (const player of this.remotePlayers.values()) player.clearChatBubble()
+  }
+
   private applySnapshot(snapshot: HarborSnapshot) {
     if (!this.mapSize || !canStandAt(snapshot.self, this.mapSize, this.obstacles)) {
       this.onError()
@@ -177,6 +187,7 @@ export class HarborScene extends Phaser.Scene {
     }
     const { self } = snapshot
     this.selfId = self.playerId
+    this.clearChatBubbles()
     this.movementInput?.setEnabled(false)
     if (!this.player) {
       this.player = new Player(this, self, self.displayName, this.mapSize.height + 3)
@@ -279,6 +290,7 @@ export class HarborScene extends Phaser.Scene {
 
   setConnected(connected: boolean) {
     this.connected = connected
+    if (!connected) this.clearChatBubbles()
     this.refreshInput()
   }
 
@@ -312,7 +324,12 @@ export class HarborScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number) {
-    for (const player of this.remotePlayers.values()) player.updateRemote(delta)
+    const now = performance.now()
+    for (const player of this.remotePlayers.values()) {
+      player.updateRemote(delta)
+      player.updateChatBubble(now)
+    }
+    this.player?.updateChatBubble(now)
     if (!this.player || !this.mapSize || !this.movementInput || !this.connected) return
     this.player.update(this.movementInput.getDirection(), delta, this.mapSize, this.obstacles)
     this.sendMovement()

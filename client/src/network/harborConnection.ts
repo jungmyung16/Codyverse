@@ -3,7 +3,7 @@ import { saveEquipment as saveAvatarEquipment } from '../api/avatar'
 import { ApiError, apiUrl } from '../api/http'
 import type { Equipment } from '../features/avatar/equipment'
 import { readHarborMessage } from './harborMessages'
-import type { HarborMessage, HarborSnapshot, MovementState, PlayerState } from './harborMessages'
+import type { ChatRequest, HarborMessage, HarborSnapshot, MovementState, PlayerState } from './harborMessages'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'error' | 'replaced' | 'expired' | 'left'
 
@@ -226,6 +226,18 @@ export class HarborConnection {
 
   wave() {
     if (this.canSend()) this.socket?.send(JSON.stringify({ type: 'WAVE', payload: {} }))
+  }
+
+  sendChat(request: ChatRequest) {
+    const socket = this.socket
+    if (!socket || !this.snapshot || !this.canSend() || this.suspended || this.disposed) return false
+
+    try {
+      socket.send(JSON.stringify({ type: 'CHAT_SEND', payload: request }))
+      return true
+    } catch {
+      return false
+    }
   }
 
   async saveEquipment(equipment: Equipment, signal: AbortSignal) {
