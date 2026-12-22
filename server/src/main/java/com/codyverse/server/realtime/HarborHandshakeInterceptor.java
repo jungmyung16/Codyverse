@@ -18,6 +18,7 @@ import java.util.Map;
 final class HarborHandshakeInterceptor implements HandshakeInterceptor {
 
     static final String LOGIN = LoginSessions.Login.class.getName();
+    static final String PLAYER_ID = HarborHandshakeInterceptor.class.getName() + ".playerId";
     private final LoginSessions sessions;
     private final String origin;
 
@@ -36,12 +37,13 @@ final class HarborHandshakeInterceptor implements HandshakeInterceptor {
         }
         if (!(request instanceof ServletServerHttpRequest servlet)
                 || !(request.getPrincipal() instanceof Authentication auth)
-                || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof CodyversePrincipal)) {
+                || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof CodyversePrincipal principal)) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);
             return false;
         }
         try {
             attributes.put(LOGIN, sessions.verifiedLogin(servlet.getServletRequest()));
+            attributes.put(PLAYER_ID, principal.playerId());
             return true;
         } catch (BusinessException ex) {
             response.setStatusCode(HttpStatus.UNAUTHORIZED);

@@ -58,6 +58,10 @@ server/src/main/java/com/codyverse/server/
 
 스키마 변경과 초기 아이템 등록은 `server/src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리한다. 저장이 커밋되면 `realtime`을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 저장에 실패하면 기존 착용 상태를 유지한다.
 
+- `AvatarEquipmentService.getEquipment(playerId)`는 DB에서 사용자별 장착 상태를 읽어 `Equipment` 객체로 반환한다. 항구 입장 응답과 실시간 플레이어 정보가 같은 조회 경로 및 DTO를 사용한다.
+- `AvatarEquipmentService.saveEquipment`는 사용자 행을 쓰기 잠금으로 획득하고 세 슬롯을 한 트랜잭션에서 검증·저장한다. `TransactionTemplate`의 트랜잭션 완료 및 DB 연결 반환 후 `AvatarEquipmentSaved` 이벤트를 발행한다.
+- `HarborWebSocketHandler`는 인증된 항구 연결을 관리하고 현재 저장 사용자에게 연결이 있으면 커밋된 최신 코디를 조회해 `EQUIPMENT_CHANGED`를 전달한다. P3의 플레이어 상태·활성 연결·재접속 관리와 통합할 때 같은 항구 상태의 코디 갱신 및 전송에 이 이벤트와 조회 서비스를 연결한다.
+
 ## 실시간 처리 흐름
 
 1. **인증과 입장** — `auth`가 발급한 세션을 HTTP와 WebSocket에서 함께 사용한다. `realtime`은 연결의 사용자와 허용 출처를 확인한다. `harbor`가 시작 좌표를 배정하면 현재 접속자와 저장된 코디를 포함해 스냅샷을 보낸다.
