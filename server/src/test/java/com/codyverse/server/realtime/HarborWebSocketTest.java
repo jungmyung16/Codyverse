@@ -28,6 +28,7 @@ import java.nio.ByteBuffer;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -356,6 +357,228 @@ class HarborWebSocketTest {
             post(observer, "/logout");
             b.expect("closed");
         }
+    }
+
+    @Test
+    void chatUsesAuthenticatedIdentityAndServerDistance() throws Exception {
+        when(profiles.loadUser(any())).thenReturn(new CodyversePrincipal(42, "항구"),
+                new CodyversePrincipal(43, "산책자"), new CodyversePrincipal(44, "동료"));
+        try (var first = client(); var second = client(); var third = client()) {
+            login(first);
+            login(second);
+            login(third);
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            var c = connect(third);
+            c.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            b.expectType("PLAYER_JOINED");
+
+            // 첫 시작점 (296, 424)에서 정확히 128px 떨어진 곳까지 허용된 이동만 보낸다.
+            double[][] positions = {{336, 424}, {312, 424}, {296, 424}, {296, 400}, {296, 376},
+                    {296, 352}, {296, 328}, {296, 304}, {296, 296}};
+            long sequence = 0;
+            for (double[] position : positions) {
+                when(clock.instant()).thenReturn(START.plusMillis(++sequence * 300));
+                b.send(move(position[0], position[1], true, sequence));
+                a.expectType("PLAYER_MOVED");
+                c.expectType("PLAYER_MOVED");
+            }
+            Instant boundaryTime = START.plusMillis(sequence * 300);
+            a.send(new ObjectMapper().writeValueAsString(Map.of("type", "CHAT_SEND", "payload", Map.of(
+                    "channel", "BUBBLE", "body", "  안녕하세요 🌊  ", "requestId", "boundary",
+                    "playerId", "99", "displayName", "다른 이름", "x", 0, "y", 0))));
+            JsonNode echo = a.expectType("CHAT_MESSAGE");
+            assertThat(echo.path("playerId").asString()).isEqualTo("42");
+            assertThat(echo.path("displayName").asString()).isEqualTo("항구");
+            assertThat(echo.path("body").asString()).isEqualTo("안녕하세요 🌊");
+            assertThat(echo.path("sentAt").asString()).isEqualTo(boundaryTime.toString());
+            assertThat(echo.path("requestId").asString()).isEqualTo("boundary");
+            for (Listener recipient : new Listener[]{b, c}) {
+                JsonNode received = recipient.expectType("CHAT_MESSAGE");
+                assertThat(received.path("channel").asString()).isEqualTo("BUBBLE");
+                assertThat(received.path("playerId").asString()).isEqualTo("42");
+                assertThat(received.path("body").asString()).isEqualTo(echo.path("body").asString());
+                assertThat(received.path("sentAt").asString()).isEqualTo(echo.path("sentAt").asString());
+                assertThat(received.has("requestId")).isFalse();
+            }
+
+            when(clock.instant()).thenReturn(boundaryTime.plusSeconds(1));
+            b.send(move(296, 295, false, ++sequence));
+            a.expectType("PLAYER_MOVED");
+            c.expectType("PLAYER_MOVED");
+            a.send(chat("BUBBLE", "가까운 동료에게", "nearby"));
+            assertThat(a.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("nearby");
+            assertThat(c.expectType("CHAT_MESSAGE").path("body").asString()).isEqualTo("가까운 동료에게");
+
+            when(clock.instant()).thenReturn(boundaryTime.plusSeconds(2));
+            a.send(chat("GLOBAL", "모두에게", "global"));
+            assertThat(a.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("global");
+            for (Listener recipient : new Listener[]{b, c}) {
+                JsonNode received = recipient.expectType("CHAT_MESSAGE");
+                assertThat(received.path("channel").asString()).isEqualTo("GLOBAL");
+                assertThat(received.path("body").asString()).isEqualTo("모두에게");
+                assertThat(received.has("requestId")).isFalse();
+            }
+            post(first, "/logout");
+            a.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            c.expectType("PLAYER_LEFT");
+            post(second, "/logout");
+            b.expect("closed");
+            c.expectType("PLAYER_LEFT");
+            post(third, "/logout");
+            c.expect("closed");
+        }
+    }
+
+    @Test
+    void chatValidatesInputsAndSharesRateLimitAcrossChannels() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+
+            for (String[] invalid : new String[][]{{"UNKNOWN", "hello", "channel"},
+                    {"GLOBAL", "\u00a0\uFEFF", "blank"}, {"BUBBLE", "hello\nworld", "newline"},
+                    {"GLOBAL", "🌊".repeat(201), "long"}}) {
+                a.send(chat(invalid[0], invalid[1], invalid[2]));
+                JsonNode error = a.expectType("ERROR");
+                assertThat(error.path("code").asString()).isEqualTo("INVALID_MESSAGE");
+                assertThat(error.path("requestId").asString()).isEqualTo(invalid[2]);
+            }
+            a.send(chat("GLOBAL", "hello", " "));
+            JsonNode invalidId = a.expectType("ERROR");
+            assertThat(invalidId.path("code").asString()).isEqualTo("INVALID_MESSAGE");
+            assertThat(invalidId.has("requestId")).isFalse();
+
+            for (int secondIndex = 0; secondIndex < 5; secondIndex++) {
+                when(clock.instant()).thenReturn(START.plusSeconds(secondIndex));
+                String channel = secondIndex % 2 == 0 ? "GLOBAL" : "BUBBLE";
+                String requestId = "accepted-" + secondIndex;
+                a.send(chat(channel, "🌊".repeat(200), requestId));
+                assertThat(a.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo(requestId);
+                assertThat(b.expectType("CHAT_MESSAGE").path("channel").asString()).isEqualTo(channel);
+                if (secondIndex == 0) {
+                    when(clock.instant()).thenReturn(START.plusMillis(999));
+                    a.send(chat("BUBBLE", "too soon", "interval"));
+                    assertRateLimit(a, "interval", 1);
+                }
+            }
+            when(clock.instant()).thenReturn(START.plusSeconds(5));
+            a.send(chat("BUBBLE", "sixth", "window"));
+            assertRateLimit(a, "window", 5000);
+            b.send(chat("GLOBAL", "independent", "other"));
+            assertThat(b.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("other");
+            assertThat(a.expectType("CHAT_MESSAGE").path("playerId").asString()).isEqualTo("43");
+
+            when(clock.instant()).thenReturn(START.plusSeconds(10));
+            a.send(chat("GLOBAL", "after window", "retry"));
+            assertThat(a.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("retry");
+            assertThat(b.expectType("CHAT_MESSAGE").path("body").asString()).isEqualTo("after window");
+            post(first, "/logout");
+            a.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    @Test
+    void chatLimitSurvivesReplacementLeaveAndNewLogin() throws Exception {
+        when(profiles.loadUser(any())).thenReturn(new CodyversePrincipal(42, "항구"));
+        try (var account = client()) {
+            login(account);
+            var original = connect(account);
+            original.expectType("HARBOR_SNAPSHOT");
+            original.send(chat("GLOBAL", "first", "first"));
+            original.expectType("CHAT_MESSAGE");
+
+            when(clock.instant()).thenReturn(START.plusMillis(250));
+            var replacement = connect(account);
+            replacement.expectType("HARBOR_SNAPSHOT");
+            original.expectType("SESSION_REPLACED");
+            original.expect("closed");
+            replacement.send(chat("BUBBLE", "replacement", "replacement"));
+            assertRateLimit(replacement, "replacement", 750);
+            replacement.send("{\"type\":\"LEAVE\",\"payload\":{}}");
+            replacement.expect("closed");
+
+            when(clock.instant()).thenReturn(START.plusMillis(500));
+            var returned = connect(account);
+            returned.expectType("HARBOR_SNAPSHOT");
+            returned.send(chat("GLOBAL", "returned", "returned"));
+            assertRateLimit(returned, "returned", 500);
+            post(account, "/logout");
+            returned.expect("closed");
+
+            login(account);
+            var newLogin = connect(account);
+            newLogin.expectType("HARBOR_SNAPSHOT");
+            newLogin.send(chat("GLOBAL", "new login", "login"));
+            assertRateLimit(newLogin, "login", 500);
+            when(clock.instant()).thenReturn(START.plusSeconds(1));
+            newLogin.send(chat("BUBBLE", "after interval", "success"));
+            assertThat(newLogin.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("success");
+            post(account, "/logout");
+            newLogin.expect("closed");
+        }
+    }
+
+    @Test
+    void reconnectKeepsRateLimitAndStartsWithNewChatEvents() throws Exception {
+        try (var first = client(); var second = client()) {
+            login(first);
+            login(second);
+            timers.clear();
+            var a = connect(first);
+            a.expectType("HARBOR_SNAPSHOT");
+            var b = connect(second);
+            b.expectType("HARBOR_SNAPSHOT");
+            a.expectType("PLAYER_JOINED");
+            a.send(chat("GLOBAL", "before disconnect", "before"));
+            a.expectType("CHAT_MESSAGE");
+            b.expectType("CHAT_MESSAGE");
+
+            when(clock.instant()).thenReturn(START.plusMillis(500));
+            a.connection.abort();
+            assertThat(timers.poll(5, TimeUnit.SECONDS)).isNotNull();
+            b.send(chat("GLOBAL", "during grace", "grace"));
+            assertThat(b.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("grace");
+
+            var resumed = connect(first);
+            resumed.expectType("HARBOR_SNAPSHOT");
+            resumed.send(chat("BUBBLE", "resumed", "resumed"));
+            assertRateLimit(resumed, "resumed", 500);
+            when(clock.instant()).thenReturn(START.plusSeconds(1));
+            resumed.send(chat("GLOBAL", "after reconnect", "new"));
+            assertThat(resumed.expectType("CHAT_MESSAGE").path("requestId").asString()).isEqualTo("new");
+            assertThat(b.expectType("CHAT_MESSAGE").path("body").asString()).isEqualTo("after reconnect");
+            post(first, "/logout");
+            resumed.expect("closed");
+            b.expectType("PLAYER_LEFT");
+            post(second, "/logout");
+            b.expect("closed");
+        }
+    }
+
+    private void assertRateLimit(Listener socket, String requestId, long retryAfterMs) throws InterruptedException {
+        JsonNode error = socket.expectType("ERROR");
+        assertThat(error.path("code").asString()).isEqualTo("CHAT_RATE_LIMITED");
+        assertThat(error.path("requestId").asString()).isEqualTo(requestId);
+        assertThat(error.path("retryAfterMs").asLong()).isEqualTo(retryAfterMs);
+    }
+
+    private String chat(String channel, String body, String requestId) {
+        return new ObjectMapper().writeValueAsString(Map.of("type", "CHAT_SEND", "payload", Map.of(
+                "channel", channel, "body", body, "requestId", requestId)));
     }
 
     private String move(double x, double y, boolean moving, long seq) {
