@@ -3,7 +3,7 @@ import HarborPanel from '../features/harbor/HarborPanel'
 import type { HarborPanelKind } from '../features/harbor/HarborPanel'
 import PhaserGame from '../game/PhaserGame'
 import type { PhaserGameHandle } from '../game/PhaserGame'
-import type { Equipment } from '../features/avatar/equipment'
+import type { Appearance } from '../features/avatar/equipment'
 import type { ConnectionStatus } from '../network/harborConnection'
 import HarborChat from '../features/chat/HarborChat'
 import { useHarborChat } from '../features/chat/useHarborChat'
@@ -15,11 +15,12 @@ interface HarborPageProps {
   playerId: string
   onLogout: () => void
   onSessionExpired: () => void
+  onAvatarRequired: () => void
 }
 
-export default function HarborPage({ status, displayName, playerId, onLogout, onSessionExpired }: HarborPageProps) {
+export default function HarborPage({ status, displayName, playerId, onLogout, onSessionExpired, onAvatarRequired }: HarborPageProps) {
   const [openPanel, setOpenPanel] = useState<HarborPanelKind | null>(null)
-  const [equipment, setEquipment] = useState<Equipment | null>(null)
+  const [appearance, setAppearance] = useState<Appearance | null>(null)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('connecting')
   const [chatReady, setChatReady] = useState(false)
   const gameRef = useRef<PhaserGameHandle>(null)
@@ -30,19 +31,23 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
   function handleConnectionStatus(next: ConnectionStatus) {
     setConnectionStatus(next)
     if (next === 'connected') return
+    if (next === 'avatar-required') {
+      onAvatarRequired()
+      return
+    }
 
     const terminal = next === 'replaced' || next === 'expired' || next === 'left'
     chat.resetConnection(terminal)
     if (terminal) {
-      setEquipment(null)
+      setAppearance(null)
       setOpenPanel(null)
     }
   }
 
-  async function saveEquipment(draft: Equipment, signal: AbortSignal) {
+  async function saveAppearance(draft: Appearance, signal: AbortSignal) {
     const game = gameRef.current
     if (!game) throw new Error('항구 연결을 확인해 주세요.')
-    await game.saveEquipment(draft, signal)
+    await game.saveAppearance(draft, signal)
   }
 
   const equipmentStatus = connectionStatus === 'connected' ? 'ready' : connectionStatus === 'error' ? 'error' : 'loading'
@@ -57,7 +62,7 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
         onOpenPanel={setOpenPanel}
         onSessionExpired={onSessionExpired}
         onConnectionStatus={handleConnectionStatus}
-        onEquipment={setEquipment}
+        onAppearance={setAppearance}
         onChatReady={setChatReady}
         onChatMessage={chat.receive}
         onChatError={chat.receiveError}
@@ -114,10 +119,10 @@ export default function HarborPage({ status, displayName, playerId, onLogout, on
           playerId={playerId}
           questionReady={connectionStatus === 'connected' && status !== 'logging-out'}
           onClose={() => setOpenPanel(null)}
-          equipment={equipment}
+          appearance={appearance}
           equipmentStatus={equipmentStatus}
           onRetryEquipment={() => gameRef.current?.refreshEquipment()}
-          onSave={saveEquipment}
+          onSave={saveAppearance}
           onSaved={() => setOpenPanel(null)}
           onSessionExpired={onSessionExpired}
         />

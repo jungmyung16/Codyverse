@@ -169,7 +169,7 @@ export class HarborScene extends Phaser.Scene {
         (message.payload.playerId === this.selfId ? this.player : this.remotePlayers.get(message.payload.playerId))?.wave()
         break
       case 'EQUIPMENT_CHANGED':
-        (message.payload.playerId === this.selfId ? this.player : this.remotePlayers.get(message.payload.playerId))?.setEquipment(message.payload.equipment)
+        (message.payload.playerId === this.selfId ? this.player : this.remotePlayers.get(message.payload.playerId))?.setAppearance(message.payload)
         break
     }
   }
@@ -200,7 +200,7 @@ export class HarborScene extends Phaser.Scene {
     }
     this.player.setDisplayName(self.displayName)
     this.player.applyState(self)
-    this.player.setEquipment(self.equipment)
+    this.player.setAppearance(self)
     this.lastSent = this.player.getState()
     this.lastSentAt = performance.now()
 
@@ -225,7 +225,7 @@ export class HarborScene extends Phaser.Scene {
     }
     player.setDisplayName(state.displayName)
     player.snap(state)
-    player.setEquipment(state.equipment)
+    player.setAppearance(state)
     player.setNameResolution(this.cameras.main.zoom)
   }
 

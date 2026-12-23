@@ -135,3 +135,31 @@
     animation: none;
   }
 }
+
+.entry-content--avatar {
+  width: 460px;
+}
+
+.entry-message--avatar {
+  min-height: 0;
+}
+
+.entry-button:disabled {
+  opacity: .6;
+  cursor: default;
+}
+
+.entry-secondary {
+  padding: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.entry-secondary:disabled {
+  cursor: default;
+  opacity: .6;
+}

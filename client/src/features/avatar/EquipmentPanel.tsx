@@ -3,17 +3,18 @@ import { getAvatarItems } from '../../api/avatar'
 import { ApiError } from '../../api/http'
 import { getItemAsset } from '../../game/systems/avatarEquipment'
 import AvatarPreview from './AvatarPreview'
-import { EMPTY_EQUIPMENT, EQUIPMENT_SLOTS, SLOT_LABELS, SLOT_TYPES, equipmentSlot, sameEquipment } from './equipment'
-import type { AvatarItem, Equipment, EquipmentSlot, SlotType } from './equipment'
+import AvatarChoices from './AvatarChoices'
+import { EMPTY_EQUIPMENT, EQUIPMENT_SLOTS, SLOT_LABELS, SLOT_TYPES, equipmentSlot, sameAppearance } from './equipment'
+import type { Appearance, AvatarId, AvatarItem, Equipment, EquipmentSlot, SlotType } from './equipment'
 
 const REQUEST_TIMEOUT_MS = 15_000
 type ItemList = { status: 'loading' | 'error' } | { status: 'ready'; items: AvatarItem[] }
 
 export interface EquipmentPanelProps {
-  equipment: Equipment | null
+  appearance: Appearance | null
   equipmentStatus: 'loading' | 'ready' | 'error'
   onRetryEquipment: () => void
-  onSave: (equipment: Equipment, signal: AbortSignal) => Promise<void>
+  onSave: (appearance: Appearance, signal: AbortSignal) => Promise<void>
   onSaved: () => void
   onSessionExpired: () => void
 }
@@ -25,6 +26,7 @@ interface Props extends EquipmentPanelProps {
 
 function saveErrorMessage(error: unknown) {
   if (error instanceof ApiError) {
+    if (error.code === 'INVALID_AVATAR') return '선택한 아바타를 확인하고 다시 적용해 주세요.'
     if (error.code === 'INVALID_EQUIPMENT') return '착용할 수 없는 아이템이 있어요. 아이템 목록을 다시 확인해 주세요.'
     if (error.code === 'INVALID_REQUEST') return '장착 정보를 확인하고 다시 적용해 주세요.'
     if (error.status === 403) return '저장 권한을 확인하지 못했어요. 다시 적용해 주세요.'
@@ -32,10 +34,11 @@ function saveErrorMessage(error: unknown) {
   return '저장 결과를 확인하지 못했어요. 선택한 코디를 다시 적용해 주세요.'
 }
 
-export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEquipment, onSave, onSaved, onSessionExpired, onClose, onSavingChange }: Props) {
+export default function EquipmentPanel({ appearance, equipmentStatus, onRetryEquipment, onSave, onSaved, onSessionExpired, onClose, onSavingChange }: Props) {
   const [list, setList] = useState<ItemList>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [edits, setEdits] = useState<Partial<Equipment>>({})
+  const [avatarEdit, setAvatarEdit] = useState<AvatarId | null>(null)
   const [direction, setDirection] = useState(0)
   const [filter, setFilter] = useState<SlotType | 'ALL'>('ALL')
   const [selectedHand, setSelectedHand] = useState<string | null>(null)
@@ -43,11 +46,13 @@ export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEqui
   const [error, setError] = useState<string | null>(null)
   const saveRequest = useRef<AbortController | null>(null)
 
-  const draft = { ...(equipment ?? EMPTY_EQUIPMENT), ...edits }
+  const draft = { ...(appearance?.equipment ?? EMPTY_EQUIPMENT), ...edits }
+  const avatarId = avatarEdit ?? appearance?.avatarId ?? 'harbor-spirit'
+  const draftAppearance = { avatarId, equipment: draft }
   const items = list.status === 'ready' ? list.items : []
   const visibleItems = items.filter((item) => filter === 'ALL' || item.slotType === filter)
-  const canSave = equipment !== null && equipmentStatus === 'ready' && list.status === 'ready' && !saving &&
-    (!sameEquipment(equipment, draft) || error !== null)
+  const canSave = appearance !== null && equipmentStatus === 'ready' && list.status === 'ready' && !saving &&
+    (!sameAppearance(appearance, draftAppearance) || error !== null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -104,7 +109,7 @@ export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEqui
     setError(null)
 
     try {
-      await onSave(draft, controller.signal)
+      await onSave(draftAppearance, controller.signal)
       if (saveRequest.current === controller) onSaved()
     } catch (failure) {
       if (saveRequest.current !== controller) return
@@ -127,7 +132,11 @@ export default function EquipmentPanel({ equipment, equipmentStatus, onRetryEqui
     <div className="harbor-panel-body harbor-equipment-panel">
       <div className="harbor-item-layout">
         <div className="harbor-avatar-controls">
-          <AvatarPreview equipment={draft} direction={direction} onDirectionChange={setDirection} />
+          <AvatarPreview avatarId={avatarId} equipment={draft} direction={direction} onDirectionChange={setDirection} />
+          <AvatarChoices selected={avatarId} disabled={saving} onSelect={(id) => {
+            setAvatarEdit(id)
+            setError(null)
+          }} />
           <dl className="harbor-equipment-slots">
             {EQUIPMENT_SLOTS.map((slot) => {
               const id = draft[slot]

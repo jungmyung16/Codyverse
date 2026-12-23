@@ -1,6 +1,6 @@
 import { useAuth } from './features/auth/useAuth'
 import EntryPage from './pages/EntryPage'
-import HarborPage from './pages/HarborPage'
+import AuthenticatedEntry from './pages/AuthenticatedEntry'
 
 function isMobileDevice() {
   const { userAgent, maxTouchPoints } = window.navigator
@@ -18,7 +18,7 @@ function PcEntry() {
     case 'logout-error':
     case 'logging-out':
       return (
-        <HarborPage
+        <AuthenticatedEntry
           key={state.session.playerId}
           status={state.status}
           displayName={state.session.displayName}

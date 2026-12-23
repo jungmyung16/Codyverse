@@ -5,6 +5,8 @@ import org.springframework.http.HttpStatus;
 public enum ErrorCode {
 
     INVALID_REQUEST(HttpStatus.BAD_REQUEST, "요청 내용을 확인해 주세요."),
+    INVALID_AVATAR(HttpStatus.BAD_REQUEST, "선택할 수 없는 아바타예요."),
+    AVATAR_SELECTION_REQUIRED(HttpStatus.CONFLICT, "기본 아바타를 먼저 선택해 주세요."),
     INVALID_EQUIPMENT(HttpStatus.BAD_REQUEST, "해당 슬롯에 착용할 수 없는 아이템이에요."),
     SESSION_REQUIRED(HttpStatus.UNAUTHORIZED, "로그인이 필요해요."),
     FORBIDDEN(HttpStatus.FORBIDDEN, "이 작업을 수행할 권한이 없어요."),

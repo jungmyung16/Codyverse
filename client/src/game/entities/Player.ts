@@ -6,7 +6,7 @@ import type { CollisionRectangle, MapSize, Position } from '../systems/harborCol
 import { FRAMES_PER_DIRECTION, PLAYER_FRAME_SIZE, PLAYER_GROUND, PLAYER_TEXTURE } from '../systems/avatarEquipment'
 import { AvatarAppearance } from './AvatarAppearance'
 import { ChatBubble } from './ChatBubble'
-import type { Equipment } from '../../features/avatar/equipment'
+import type { Appearance } from '../../features/avatar/equipment'
 
 export { PLAYER_TEXTURE, PLAYER_FRAME_SIZE }
 export type { Direction }
@@ -95,8 +95,8 @@ export class Player {
     this.positionChatBubble()
   }
 
-  setEquipment(equipment: Equipment) {
-    this.appearance.setEquipment(equipment, Number(this.sprite.frame.name))
+  setAppearance(appearance: Appearance) {
+    this.appearance.setAppearance(appearance, Number(this.sprite.frame.name))
   }
 
   private syncAppearance = () => {

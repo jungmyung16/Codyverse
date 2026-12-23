@@ -4,6 +4,7 @@ import com.codyverse.server.auth.handler.OAuth2SuccessHandler;
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.auth.session.LoginSessions;
 import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.dto.Appearance;
 import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.BeforeEach;
@@ -93,7 +94,7 @@ class SessionApiTest {
 
     @Test
     void harborEntryUsesDefaultSpawnAndEmptyEquipment(@Autowired ObjectMapper json) throws Exception {
-        when(equipment.getEquipment(42L)).thenReturn(Equipment.EMPTY);
+        when(equipment.getAppearance(42L)).thenReturn(new Appearance("harbor-spirit", Equipment.EMPTY));
         var map = json.readTree(new ClassPathResource("maps/harbor.json").getContentAsByteArray());
         var spawn = map.get("layers").valueStream()
                 .filter(layer -> "spawns".equals(layer.path("name").asString()))
@@ -106,6 +107,7 @@ class SessionApiTest {
         mvc.perform(get("/api/harbor/entry").session(session))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mapId").value("harbor"))
+                .andExpect(jsonPath("$.avatarId").value("harbor-spirit"))
                 .andExpect(jsonPath("$.x").value(spawn.get("x").asDouble()))
                 .andExpect(jsonPath("$.y").value(spawn.get("y").asDouble()))
                 .andExpect(jsonPath("$.direction").value(direction))

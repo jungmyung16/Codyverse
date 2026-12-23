@@ -1,7 +1,7 @@
 import { getCsrfToken } from './auth'
 import { isRecord, request } from './http'
-import { isEquipment, isSlotType } from '../features/avatar/equipment'
-import type { AvatarItem, Equipment } from '../features/avatar/equipment'
+import { isAppearance, isAvatarSelection, isSlotType } from '../features/avatar/equipment'
+import type { Appearance, AvatarItem, AvatarSelection } from '../features/avatar/equipment'
 
 export async function getAvatarItems(signal?: AbortSignal): Promise<AvatarItem[]> {
   const response = await request('/api/avatar/items', { signal })
@@ -21,19 +21,22 @@ export async function getAvatarItems(signal?: AbortSignal): Promise<AvatarItem[]
   return [...items.values()]
 }
 
-export async function saveEquipment(equipment: Equipment, signal?: AbortSignal): Promise<Equipment> {
+export async function getAppearance(signal?: AbortSignal): Promise<AvatarSelection> {
+  const response = await request('/api/avatar/appearance', { signal })
+  const data: unknown = await response.json()
+  if (!isAvatarSelection(data)) throw new Error('아바타 정보가 올바르지 않습니다.')
+  return data
+}
+
+export async function saveAppearance(appearance: Appearance, signal?: AbortSignal): Promise<Appearance> {
   const { headerName, token } = await getCsrfToken(signal)
-  const response = await request('/api/avatar/equipment', {
+  const response = await request('/api/avatar/appearance', {
     method: 'PUT',
     headers: { [headerName]: token, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      hat: equipment.hat,
-      faceAccessory: equipment.faceAccessory,
-      handheld: equipment.handheld,
-    }),
+    body: JSON.stringify({ avatarId: appearance.avatarId, equipment: appearance.equipment }),
     signal,
   })
   const data: unknown = await response.json()
-  if (!isEquipment(data)) throw new Error('저장 응답의 장착 정보가 올바르지 않습니다.')
+  if (!isAppearance(data)) throw new Error('저장 응답의 외형 정보가 올바르지 않습니다.')
   return data
 }

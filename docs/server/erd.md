@@ -11,7 +11,10 @@ BEGIN;
 CREATE TABLE users (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, -- DB가 자동 발급하는 사용자 ID
     discord_user_id TEXT NOT NULL UNIQUE, -- 중복을 허용하지 않는 디스코드 사용자 ID
-    display_name TEXT NOT NULL -- 아바타에 표시할 이름
+    display_name TEXT NOT NULL, -- 아바타에 표시할 이름
+    avatar_id TEXT, -- 기본 아바타 ID, 미선택 계정은 NULL
+    CONSTRAINT users_avatar_id_check
+        CHECK (avatar_id IN ('harbor-spirit', 'baby-seal', 'sea-otter'))
 );
 
 -- 모든 사용자가 쓸 수 있는 아바타 아이템을 저장한다.
@@ -68,6 +71,12 @@ COMMIT;
 - `avatar_equipment`의 복합 기본 키로 사용자마다 슬롯 하나에 아이템 하나를 장착할 수 있다. 복합 외래 키로 아이템이 해당 슬롯에 속하는지 확인한다. 빈 슬롯은 장착 행이 없는 상태로 표현하고, 세 슬롯의 변경은 Spring에서 한 트랜잭션으로 저장한다.
 - `daily_questions.question_date`는 한국 시간 기준 날짜를 저장한다. 날짜당 질문은 하나이며, `answers`는 질문당 사용자 한 명의 답변을 하나로 제한한다. 답변의 수정과 삭제는 Spring에서 작성자와 날짜를 검증한다.
 
+## P4 확장 — 기본 아바타 선택 저장
+
+`V5__add_user_avatar_id.sql`에서 `users`에 `avatar_id TEXT`를 추가한다. 값은 미선택 상태인 `NULL`과 `harbor-spirit`, `baby-seal`, `sea-otter`만 허용하도록 CHECK 제약을 정의한다. 이전 계정의 새 컬럼 값은 `NULL`로 두고 기존 아이템 장착 행을 그대로 보존한다. 기본 아바타를 선택할 때 사용자 행에 ID를 저장하며, 이후 디스코드 로그인에서 표시 이름을 갱신해도 해당 값을 유지한다.
+
+기본 아바타와 `avatar_equipment`의 변경은 사용자 행의 잠금을 사용해 한 트랜잭션에서 확정한다. 위 테이블 생성 SQL에는 해당 컬럼과 제약을 포함한다. [서버 상세 계획](plans/active/p4-avatar-selection.md)
+
 ## 초기 아이템
 
 `V2__create_avatar_tables.sql`에서 아바타 관련 테이블을 만들고 `V3__seed_avatar_items.sql`에서 아래 9개 아이템을 Flyway로 등록한다. 웹은 API에서 받은 `id`로 Phaser의 스프라이트를 찾는다.
@@ -86,11 +95,14 @@ COMMIT;
 
 ## 이전 SQL로 만든 ERD용 DB 갱신
 
-이전 SQL로 이미 테이블을 생성한 ERD용 DB에는 답변 고유 제약을 추가한 뒤 다이어그램을 새로 열면 된다.
+이전 SQL로 이미 테이블을 생성한 ERD용 DB에는 누락된 답변 고유 제약 및 기본 아바타 컬럼·제약을 추가하고 다이어그램을 새로 열면 된다. 이미 추가된 항목은 실행에서 제외한다.
 
 ```sql
 ALTER TABLE answers
     ADD CONSTRAINT answers_question_user_key UNIQUE (question_id, user_id);
+ALTER TABLE users ADD COLUMN avatar_id TEXT;
+ALTER TABLE users ADD CONSTRAINT users_avatar_id_check
+    CHECK (avatar_id IN ('harbor-spirit', 'baby-seal', 'sea-otter'));
 ```
 
 [API 및 실시간 통신 명세](api.md)

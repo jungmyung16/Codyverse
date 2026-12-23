@@ -58,9 +58,13 @@ server/src/main/java/com/codyverse/server/
 
 스키마 변경과 초기 아이템 등록은 `server/src/main/resources/db/migration/`의 Flyway 마이그레이션으로 관리한다. 저장이 커밋되면 `realtime`을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 저장에 실패하면 기존 착용 상태를 유지한다.
 
-- `AvatarEquipmentService.getEquipment(playerId)`는 DB에서 사용자별 장착 상태를 읽어 공용 `Equipment` DTO로 반환한다. HTTP 초기 입장과 WebSocket 입장·재접속에서 이 조회 서비스를 사용하고 `HarborPlayer`도 같은 DTO를 사용한다.
+- `AvatarEquipmentService.getEquipment(playerId)`는 DB에서 사용자별 장착 상태를 읽어 공용 `Equipment` DTO로 반환한다. `getAppearance(playerId)`는 기본 아바타와 장착 상태를 일관된 DB 스냅샷에서 함께 조회한다. HTTP 초기 입장과 WebSocket 입장·재접속에서 외형 조회를 사용하고 `HarborPlayer`도 기본 아바타 ID 및 `Equipment`를 포함한다.
 - `AvatarEquipmentService.saveEquipment`는 사용자 행을 쓰기 잠금으로 획득하고 세 슬롯을 한 트랜잭션에서 검증·저장한다. `TransactionTemplate`의 트랜잭션 완료 및 DB 연결 반환 후 `AvatarEquipmentSaved` 이벤트를 발행한다.
 - `HarborWebSocketHandler`는 `AvatarEquipmentSaved`를 받으면 기존 플레이어 상태 잠금에서 커밋된 최신 코디를 읽어 활성 또는 재접속 유예 중인 아바타의 상태를 갱신하고 `HarborConnection`의 기존 전송 대기열을 통해 같은 항구에 `EQUIPMENT_CHANGED`를 전달한다. 해당 아바타가 없는 경우 다음 입장 시 저장된 코디를 읽는다.
+
+### 기본 아바타 선택과 변경 (P4 확장)
+
+`users.avatar_id`에 기본 아바타 선택을 저장하고 기존 사용자 행의 잠금으로 아바타와 장착 슬롯 변경을 한 트랜잭션에서 처리한다. `avatar`는 외형 조회·저장 API 및 허용 ID 검증을 제공하며 `auth`는 기존 세션을 사용한다. `harbor`와 `realtime`은 선택이 있는 사용자에게 입장을 허용하고, 스냅샷 및 변경 이벤트에 해당 ID와 장착 슬롯을 포함한다. 커밋 이후 기존 이벤트 처리에서 가장 최신 외형을 조회하여 활성·유예 중인 플레이어에 적용한다. [서버 상세 계획](plans/active/p4-avatar-selection.md)
 
 ## 공용 맵과 실시간 상태 구현
 
@@ -82,7 +86,7 @@ server/src/main/java/com/codyverse/server/
 | 위치 | 관리 대상 |
 | --- | --- |
 | Spring 메모리 | 세션, 활성 연결, 재접속 유예, 아바타 위치, 채팅 전송 제한 |
-| PostgreSQL | 사용자, 공용 아이템, 장착 상태, 날짜별 질문과 답변 |
+| PostgreSQL | 사용자, 기본 아바타 ID, 공용 아이템, 장착 상태, 날짜별 질문과 답변 |
 | 서버 빌드 리소스 | [공용 맵](../architecture.md#공용-데이터)에서 읽는 시작 칸, 충돌 영역과 좌표 기준 |
 
 서버가 재시작되면 다시 로그인해 부두에서 시작하고 저장된 코디를 복원한다. 채팅 기록은 브라우저가 접속 중에만 관리한다.

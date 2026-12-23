@@ -21,6 +21,9 @@ public class User {
     @Column(name = "display_name", nullable = false)
     private String displayName;
 
+    @Column(name = "avatar_id")
+    private String avatarId;
+
     protected User() {
     }
 
@@ -30,6 +33,14 @@ public class User {
 
     public String getDiscordUserId() {
         return discordUserId;
+    }
+
+    public String getAvatarId() {
+        return avatarId;
+    }
+
+    public void changeAvatar(String avatarId) {
+        this.avatarId = avatarId;
     }
 
     public String getDisplayName() {

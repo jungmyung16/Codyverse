@@ -34,11 +34,16 @@ class UserServiceTest {
         assertThat(first.getDiscordUserId()).isEqualTo(discordId);
         assertThat(first.getDisplayName()).isEqualTo("부두");
 
+        assertThat(first.getAvatarId()).isNull();
+        first.changeAvatar("sea-otter");
+        entityManager.flush();
+
         // 재로그인은 이전 요청의 영속성 컨텍스트를 공유하지 않는다.
         entityManager.clear();
         User next = users.registerOrUpdate(discordId, "등대");
         assertThat(next.getId()).isEqualTo(first.getId());
         assertThat(next.getDisplayName()).isEqualTo("등대");
+        assertThat(next.getAvatarId()).isEqualTo("sea-otter");
         assertThat(jdbc.queryForList("SELECT display_name FROM users WHERE discord_user_id = ?",
                 String.class, discordId)).containsExactly("등대");
     }

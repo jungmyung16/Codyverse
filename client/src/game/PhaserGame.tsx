@@ -5,14 +5,14 @@ import type { HarborScene } from './scenes/HarborScene'
 import type { HarborPanelKind } from '../features/harbor/HarborPanel'
 import { HarborConnection } from '../network/harborConnection'
 import type { ConnectionStatus } from '../network/harborConnection'
-import type { Equipment } from '../features/avatar/equipment'
+import type { Appearance } from '../features/avatar/equipment'
 import type { ChatMessage, ChatRequest, HarborError } from '../network/harborMessages'
 import { CHAT_BUBBLE_DURATION_MS } from './entities/ChatBubble'
 
 const LOAD_TIMEOUT_MS = 15_000
 
 export interface PhaserGameHandle {
-  saveEquipment: (equipment: Equipment, signal: AbortSignal) => Promise<void>
+  saveAppearance: (appearance: Appearance, signal: AbortSignal) => Promise<void>
   refreshEquipment: () => void
   sendChat: (request: ChatRequest) => boolean
 }
@@ -24,7 +24,7 @@ interface PhaserGameProps {
   loggingOut: boolean
   onOpenPanel: (panel: HarborPanelKind | null) => void
   onSessionExpired: () => void
-  onEquipment: (equipment: Equipment) => void
+  onAppearance: (appearance: Appearance) => void
   onConnectionStatus: (status: ConnectionStatus) => void
   onChatReady: (ready: boolean) => void
   onChatMessage: (message: ChatMessage) => void
@@ -33,14 +33,14 @@ interface PhaserGameProps {
 }
 
 export default function PhaserGame({
-  ref, playerId, inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus,
+  ref, playerId, inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onAppearance, onConnectionStatus,
   onChatReady, onChatMessage, onChatError, onChatReset,
 }: PhaserGameProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<HarborScene | null>(null)
   const connectionRef = useRef<HarborConnection | null>(null)
   const sceneOptions = useRef({
-    inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus,
+    inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onAppearance, onConnectionStatus,
     onChatMessage, onChatError, onChatReset,
   })
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -56,10 +56,10 @@ export default function PhaserGame({
   }, [canChat, onChatReady])
 
   useImperativeHandle(ref, () => ({
-    async saveEquipment(equipment, signal) {
+    async saveAppearance(appearance, signal) {
       const connection = connectionRef.current
       if (!connection) throw new Error('항구 연결을 확인해 주세요.')
-      await connection.saveEquipment(equipment, signal)
+      await connection.saveAppearance(appearance, signal)
     },
     refreshEquipment() {
       connectionRef.current?.refreshEquipment()
@@ -71,12 +71,12 @@ export default function PhaserGame({
 
   useEffect(() => {
     sceneOptions.current = {
-      inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus,
+      inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onAppearance, onConnectionStatus,
       onChatMessage, onChatError, onChatReset,
     }
     sceneRef.current?.setInputEnabled(inputEnabled)
     connectionRef.current?.setSuspended(loggingOut)
-  }, [inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onEquipment, onConnectionStatus, onChatMessage, onChatError, onChatReset])
+  }, [inputEnabled, loggingOut, onOpenPanel, onSessionExpired, onAppearance, onConnectionStatus, onChatMessage, onChatError, onChatReset])
 
   useEffect(() => {
     const host = hostRef.current
@@ -134,9 +134,9 @@ export default function PhaserGame({
           }
           sceneRef.current?.receive(message)
           if (message.type === 'HARBOR_SNAPSHOT') {
-            sceneOptions.current.onEquipment(message.payload.self.equipment)
+            sceneOptions.current.onAppearance(message.payload.self)
           } else if (message.type === 'EQUIPMENT_CHANGED' && message.payload.playerId === playerId) {
-            sceneOptions.current.onEquipment(message.payload.equipment)
+            sceneOptions.current.onAppearance(message.payload)
           }
         } catch (error) {
           console.error('항구 이벤트를 반영하지 못했습니다.', error)

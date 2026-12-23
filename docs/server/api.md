@@ -28,7 +28,9 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 | `POST /api/session/activity` | CSRF 헤더, 본문 없음 | `200`과 `{ expiresAt }`, 세션 쿠키 갱신 |
 | `GET /api/csrf` | 없음 | `200`과 `{ headerName, token }` |
 | `POST /logout` | CSRF 헤더 | `204`와 세션·열린 연결 종료 |
-| `GET /api/harbor/entry` | 없음 | 초기 산책 배포에 사용하는 `200`과 `{ mapId, x, y, direction, equipment }`. 좌표는 기본 부두 시작점이며 `equipment`는 로그인한 사용자의 저장된 코디로, 빈 슬롯은 `null`이다. |
+| `GET /api/harbor/entry` | 없음 | 초기 산책 배포에 사용하는 `200`과 `{ mapId, x, y, direction, avatarId, equipment }`. 좌표는 기본 부두 시작점이며 `equipment`는 로그인한 사용자의 저장된 코디로, 빈 슬롯은 `null`이다. |
+| `GET /api/avatar/appearance` | 없음 | `200`과 `{ avatarId, equipment }`. 미선택 상태의 `avatarId`는 `null`이다. |
+| `PUT /api/avatar/appearance` | CSRF 헤더와 `{ avatarId, equipment }` | `200`과 저장된 기본 아바타 및 세 슬롯 |
 | `GET /api/avatar/items` | 없음 | `200`과 `{ items: [{ id, name, slotType }] }` |
 | `PUT /api/avatar/equipment` | `{ hat, faceAccessory, handheld }` | `200`과 저장된 세 슬롯의 값을 담은 동일 형식의 객체 |
 | `GET /api/questions/today` | 없음 | `200`과 `{ question: { id, questionDate, body } }`. 등록된 질문이 없으면 `{ question: null }`. |
@@ -58,6 +60,22 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 - 웹은 `hat`, `faceAccessory`, `handheld` 세 필드를 모두 명시하며, 각 값은 아이템 ID 문자열 또는 `null`이다. 필드 누락·추가 필드·다른 JSON 타입은 `400 INVALID_REQUEST`, 존재하지 않는 아이템 ID·빈 문자열·슬롯 불일치는 `400 INVALID_EQUIPMENT`로 응답한다. 비운 슬롯에는 `null`을 넣는다. 예를 들어 `{"hat":"hat_sailor","faceAccessory":null,"handheld":null}`로 보낸다. Spring은 아이템 존재 여부와 슬롯을 검증한 뒤 한 트랜잭션에서 저장한다. 실패하면 이전 상태를 유지하고, 저장 성공 후 같은 항구에 변경 이벤트를 전달한다.
 - 초기 입장 응답과 WebSocket 접속자 정보에서도 같은 `equipment` 객체를 사용한다. 저장 기록이 없는 사용자는 세 필드가 모두 `null`이다. 저장 응답 및 실시간 변경 이벤트에서도 빈 슬롯 필드를 생략하지 않는다. 실시간 입장과 재접속 시 최신 DB 값을 읽어 스냅샷에 포함하며, 재접속 유예 중에 저장된 코디도 해당 아바타에 반영한다.
 
+### P4 확장 기본 아바타 선택
+
+아래 외형 계약은 최초 선택 및 아이템 창의 변경에 사용한다.
+
+| 메서드와 경로 | 요청 | 성공 응답 |
+| --- | --- | --- |
+| `GET /api/avatar/appearance` | 로그인 세션 | `200 { avatarId, equipment }` |
+| `PUT /api/avatar/appearance` | CSRF 헤더와 `{ avatarId, equipment }` | `200 { avatarId, equipment }` |
+
+- `avatarId`는 `harbor-spirit`(항구 정령), `baby-seal`(아기 물범), `sea-otter`(바다 해달) 중 하나다. 외형 조회에 한해 `null`은 미선택을 나타낸다. `equipment`는 기존 세 슬롯 객체와 같은 형식이다.
+- 최초 외형 조회에서 ID가 `null`이면 사용자가 기본 아바타를 선택하고 기존 장착 상태와 함께 저장한다. 이후 아이템 창에서도 같은 통합 외형 저장 요청을 사용한다. 서버는 로그인 계정의 기본 아바타와 세 슬롯 전체를 검증·저장하며 한 필드라도 실패하면 이전 저장 상태를 유지한다.
+- 기존 세션과 슬롯 전용 API를 유지한다. 슬롯 전용 저장은 기본 아바타 ID를 유지한다. 타입 오류나 필드 누락은 400 `INVALID_REQUEST`, 미지원 ID 또는 저장 요청의 `avatarId: null`은 400 `INVALID_AVATAR`, 기존 슬롯 오류는 400 `INVALID_EQUIPMENT`로 응답한다.
+- 미선택 계정의 `GET /api/harbor/entry`는 409 `AVATAR_SELECTION_REQUIRED`로 응답하며, 선택 성공 후 입장 응답에 `avatarId`를 추가한다. 미선택 계정이 WebSocket 입장을 시도하면 플레이어 등록 전 `ERROR`의 `AVATAR_SELECTION_REQUIRED`를 전송하고 소켓을 종료한다.
+- 실시간 `Player`에 `avatarId`를 추가하고, 스냅샷과 플레이어 입장 이벤트 및 `EQUIPMENT_CHANGED`의 payload에 저장된 ID를 포함한다. 변경 이벤트 payload는 `{ playerId, avatarId, equipment }`이며 아바타와 장착 상태를 함께 갱신한다. 이동·채팅·손인사 등의 메시지 형식은 기존 규칙을 사용한다.
+- [서버 상세 계획](plans/active/p4-avatar-selection.md) · [클라이언트 상세 계획](../client/plans/active/p4-avatar-selection.md)
+
 ### 오늘의 질문과 답변
 
 - 운영 담당자가 날짜별 질문을 미리 등록한다. 한국 시간 자정에 해당 날짜의 질문이 바뀐다. 지난 질문과 답변은 DB에 보관하며 첫 버전 게시판 API는 오늘 질문과 답변을 제공한다.
@@ -72,10 +90,12 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 | --- | --- |
 | `400 INVALID_REQUEST` | 요청 필드가 누락되거나 형식이 잘못됨, 본문이 비어 있음 |
 | `400 INVALID_EQUIPMENT` | 아이템 ID가 없거나 해당 슬롯에 넣을 수 없음 |
+| `400 INVALID_AVATAR` | 기본 아바타 ID가 없거나 지원하지 않는 값임 |
 | `401 SESSION_REQUIRED` | 유효한 코디버스 세션이 없음 |
 | `403 FORBIDDEN` | 다른 사용자의 답변을 수정·삭제하려 함 |
 | `403 CSRF_INVALID` | 상태 변경 요청의 CSRF 헤더가 누락되거나 유효하지 않음 |
 | `404 NOT_FOUND` | 질문 또는 답변 ID가 존재하지 않음 |
+| `409 AVATAR_SELECTION_REQUIRED` | 기본 아바타를 선택하기 전에 HTTP 항구 입장을 요청함 |
 | `409 QUESTION_CHANGED` | 오늘 날짜가 아닌 질문 또는 해당 질문의 답변을 대상으로 요청함 |
 | `409 ANSWER_ALREADY_EXISTS` | 같은 사용자가 같은 질문에 이미 답변을 등록함 |
 | `500 INTERNAL_ERROR` | 서버 또는 저장소 처리 실패 |
@@ -92,7 +112,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 
 ## WebSocket 연결과 입장
 
-- 실시간 배포에서는 세션 확인 후 `/ws/harbor`에 연결한다. Spring은 공용 맵의 분산 시작점 `spawn-01`~`spawn-08` 가운데 빈 칸부터 배정하고, 모든 칸을 사용 중이면 현재 점유가 적은 칸을 공유한다. 대표점 `default`는 초기 HTTP 입장에 사용한다. 첫 메시지로 `HARBOR_SNAPSHOT`을 보낸다. 웹은 이 메시지와 필요한 에셋을 받은 뒤 시작 좌표를 중심으로 화면을 확대하고 조작을 활성화한다. 초기 연결에 실패하면 입장 화면에서 재시도를 안내한다.
+- 실시간 배포에서는 세션 확인과 저장된 기본 아바타 확인 후 `/ws/harbor`에 연결한다. Spring은 공용 맵의 분산 시작점 `spawn-01`~`spawn-08` 가운데 빈 칸부터 배정하고, 모든 칸을 사용 중이면 현재 점유가 적은 칸을 공유한다. 대표점 `default`는 초기 HTTP 입장에 사용한다. 첫 메시지로 `HARBOR_SNAPSHOT`을 보낸다. 웹은 이 메시지와 필요한 에셋을 받은 뒤 시작 좌표를 중심으로 화면을 확대하고 조작을 활성화한다. 초기 연결에 실패하면 입장 화면에서 재시도를 안내한다.
 - 정상 퇴장은 `LEAVE` 또는 로그아웃으로 처리하고 다른 접속자에게 즉시 알린다. 명시적 퇴장 및 로그인 종료 이외의 연결 종료는 서버가 감지한 시점부터 **5초** 동안 마지막 위치에 아바타를 남긴다. 유예 중에는 마지막 위치에서 정지한 아바타가 접속자 목록에 포함된다. 같은 로그인 세션으로 만료 시각 전에 돌아오면 그 위치에서 이어가고, 감지 시점으로부터 5초에 도달하면 퇴장 이벤트를 보낸다. 유예 중 다른 로그인 세션으로 같은 계정이 접속해도 유예 상태를 제거하고 분산 입장한다.
 - 계정당 활성 아바타는 하나다. 이미 활성 연결이 있는 계정으로 새 연결이 들어오면 기존 아바타의 위치와 코디를 유지하고 정지 상태로 시작하며, 이전 연결에 `SESSION_REPLACED`를 보낸 뒤 닫는다. 이전 로그인 세션 자체는 유지하며 해당 세션의 이후 로그아웃이나 만료가 다른 로그인 세션의 새 연결을 종료하지 않도록 한다. 이전 연결은 자동 재접속을 멈춘다. 다른 접속자에게 퇴장·입장 이벤트를 다시 보내지 않는다.
 - 세션 만료 시 열린 연결에 `SESSION_EXPIRED`를 보내고 종료한다. 유예 중인 아바타도 로그인 세션의 로그아웃 또는 만료 시 즉시 제거한다. 웹은 이 경우 재접속 대신 로그인 화면으로 이동한다.
@@ -101,7 +121,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 
 모든 메시지는 `{ "type": "이벤트명", "payload": {} }` 형식이다. 웹에서 보낸 메시지의 발신자는 Spring이 연결된 세션과 현재 활성 연결 정보로 식별한다. JSON이나 필드가 잘못되었거나 지원하지 않는 이벤트를 받으면 발신자에게 `ERROR`의 `INVALID_MESSAGE`를 보낸다. `MOVE`, `WAVE`, `CHAT_SEND`, `LEAVE`를 지원한다.
 
-`Player`는 `{ playerId, displayName, x, y, direction, moving, equipment }`를 가진다. `x`와 `y`는 맵 왼쪽 위가 원점인 아바타 발 중앙의 픽셀 좌표다. `direction`은 `UP`, `DOWN`, `LEFT`, `RIGHT` 중 하나이고 `moving`은 이동 여부를 나타내는 불리언이다.
+`Player`는 `{ playerId, displayName, x, y, direction, moving, avatarId, equipment }`를 가진다. `x`와 `y`는 맵 왼쪽 위가 원점인 아바타 발 중앙의 픽셀 좌표다. `direction`은 `UP`, `DOWN`, `LEFT`, `RIGHT` 중 하나이고 `moving`은 이동 여부를 나타내는 불리언이다.
 
 `HARBOR_SNAPSHOT` 예시.
 
@@ -117,6 +137,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
       "y": 256,
       "direction": "UP",
       "moving": false,
+      "avatarId": "baby-seal",
       "equipment": { "hat": "hat_sailor", "faceAccessory": null, "handheld": null }
     },
     "players": []
@@ -146,7 +167,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 | `SESSION_EXPIRED` | `{}` | 만료된 연결에 보내고 재로그인을 안내한다. |
 | `WAVE` | `{ playerId }` | 발신자와 주변 128픽셀 이내의 접속자에게 보낸다. |
 | `CHAT_MESSAGE` | `{ playerId, displayName, channel, body, sentAt, requestId? }` | 발신자와 채널에 해당하는 수신자에게 보낸다. `sentAt`은 서버의 ISO 8601 UTC 시각 문자열이다. `requestId`는 발신자에게만 돌려준다. |
-| `EQUIPMENT_CHANGED` | `{ playerId, equipment }` | HTTP 저장 성공 후 같은 항구의 접속자들에게 보낸다. |
+| `EQUIPMENT_CHANGED` | `{ playerId, avatarId, equipment }` | HTTP 저장 성공 후 기본 아바타와 세 슬롯을 같은 항구의 접속자들에게 보낸다. |
 | `ERROR` | `{ code, message, requestId?, retryAfterMs? }` | 해당 요청을 보낸 사용자에게 오류를 알린다. 채팅 전송 오류에는 유효하게 읽은 원래 `requestId`를 돌려준다. `CHAT_RATE_LIMITED`는 재시도까지 남은 시간을 정수 밀리초로 올림한 `retryAfterMs`를 포함한다. |
 
 ### 이동과 교류 규칙
