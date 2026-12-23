@@ -94,4 +94,6 @@ logs/
 /docs/**/plans/
 /docs/feature-proposals.md
 /docs/local-testing.md
+/docs/server/oci.md
 /.agents/
+/screenshot/
