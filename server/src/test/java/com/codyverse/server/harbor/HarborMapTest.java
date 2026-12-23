@@ -47,7 +47,7 @@ class HarborMapTest {
             var spawn = map.chooseSpawn(players);
             assertThat(spawn).isEqualTo(map.spawns().get(i));
             players.add(new HarborPlayer(Integer.toString(i), "산책자", spawn.x(), spawn.y(), spawn.direction(),
-                    false, Equipment.EMPTY));
+                    false, "harbor-spirit", Equipment.EMPTY));
         }
         assertThat(map.chooseSpawn(players)).isEqualTo(map.spawns().getFirst());
         players.removeFirst();
@@ -69,7 +69,7 @@ class HarborMapTest {
 
     @Test
     void waveIncludesBoundaryButExcludesFartherPlayers() {
-        var sender = new HarborPlayer("1", "발신자", 100, 100, Direction.UP, false, Equipment.EMPTY);
+        var sender = new HarborPlayer("1", "발신자", 100, 100, Direction.UP, false, "harbor-spirit", Equipment.EMPTY);
         assertThat(sender.within(sender.at(228, 100, Direction.UP, false), 128)).isTrue();
         assertThat(sender.within(sender.at(228.01, 100, Direction.UP, false), 128)).isFalse();
         assertThat(sender.within(sender.at(196, 196, Direction.UP, false), 128)).isFalse();

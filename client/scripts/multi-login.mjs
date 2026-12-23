@@ -3,6 +3,12 @@ import { parseArgs } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright'
 
+const AVATARS = [
+  { id: 'harbor-spirit', name: '항구 정령' },
+  { id: 'baby-seal', name: '아기 물범' },
+  { id: 'sea-otter', name: '바다 해달' },
+]
+
 const { values } = parseArgs({
   options: {
     users: { type: 'string', default: '2' },
@@ -16,7 +22,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(`npm run dev:multi -- [--users 2] [--same-account] [--url http://localhost:5173]
-  --verify    실제 게임 소켓의 입장·이동·보정·손인사·재접속·퇴장 및 연결 교체를 확인하고 종료
+  --verify    아바타 선택·변경·공유와 실제 게임 소켓의 입장·이동·보정·손인사·재접속·퇴장 및 연결 교체를 확인하고 종료
   --headless  --verify 실행 시 브라우저 창을 표시하지 않음`)
 } else {
   await run().catch((error) => {
@@ -58,7 +64,7 @@ async function run() {
         const cookie = (await context.cookies()).find((entry) => entry.name === 'JSESSIONID')
         assert(cookie?.httpOnly, 'HttpOnly 세션 쿠키가 필요합니다.')
 
-        const user = { name, context, session, sessionId: cookie.value, url: origin.origin }
+        const user = { name, context, session, sessionId: cookie.value, url: origin.origin, preferredAvatar: AVATARS[index % AVATARS.length] }
         await openHarborPage(user)
         users.push(user)
         if (values.verify && values['same-account'] && index === 0) user.finalPosition = await walk(user)
@@ -101,12 +107,30 @@ async function waitForHarbor(page, name) {
   await page.locator('.harbor-stage[data-connection="connected"] .harbor-canvas--ready canvas').waitFor()
 }
 
+async function readAppearance(context) {
+  const response = await context.request.get('/api/avatar/appearance')
+  assert.equal(response.status(), 200, '저장된 외형 조회에 실패했습니다.')
+  return response.json()
+}
+
 async function openHarborPage(user) {
   user.page = await user.context.newPage()
   user.sockets = observeHarborSockets(user.page)
   if (values.verify) await installVerificationControls(user.page)
+  const stored = await readAppearance(user.context)
   await user.page.goto(user.url)
+  if (stored.avatarId === null) {
+    const enter = user.page.getByRole('button', { name: '이 아바타로 입장', exact: true })
+    await enter.waitFor()
+    assert(await enter.isDisabled(), '기본 아바타를 선택하기 전에 입장할 수 없어야 합니다.')
+    assert.equal(user.sockets.length, 0, '아바타 선택 전에는 게임 소켓을 연결하지 않아야 합니다.')
+    await user.page.getByRole('button', { name: user.preferredAvatar.name, exact: true }).click()
+    await enter.click()
+  }
   await waitForGameSocket(user, 0)
+  user.appearance = await readAppearance(user.context)
+  assert.equal(user.appearance.avatarId, stored.avatarId ?? user.preferredAvatar.id)
+  assert.deepEqual(user.appearance.equipment, stored.equipment, '기존 장착 상태를 유지해야 합니다.')
 }
 
 async function waitForGameSocket(user, start) {
@@ -202,7 +226,8 @@ async function verifyConnections(users) {
     assert.equal(state.mapId, 'harbor')
     assert.equal(state.self.playerId, user.session.playerId, '스냅샷의 본인 ID가 일치해야 합니다.')
     assert(!state.players.some((player) => player.playerId === state.self.playerId))
-    assert.deepEqual(state.self.equipment, { hat: null, faceAccessory: null, handheld: null })
+    assert.equal(state.self.avatarId, user.appearance.avatarId)
+    assert.deepEqual(state.self.equipment, user.appearance.equipment)
   }
 
   if (values['same-account']) {
@@ -214,6 +239,7 @@ async function verifyConnections(users) {
     const inherited = snapshot(second.socket).self
     assert(Math.abs(inherited.x - accepted.x) < 0.01 && Math.abs(inherited.y - accepted.y) < 0.01,
       '새 연결이 기존 아바타 위치를 이어받아야 합니다.')
+    assert.equal(inherited.avatarId, snapshot(first.socket).self.avatarId, '기본 아바타를 이어받아야 합니다.')
     assert.deepEqual(inherited.equipment, snapshot(first.socket).self.equipment, '기존 코디를 이어받아야 합니다.')
     for (const previous of users.slice(0, -1)) {
       await received(previous.socket, 'SESSION_REPLACED')
@@ -234,13 +260,16 @@ async function verifyConnections(users) {
   for (let index = 1; index < users.length; index += 1) {
     const current = users[index]
     for (const previous of users.slice(0, index)) {
-      assert(snapshot(current.socket).players.some((player) => player.playerId === previous.session.playerId))
+      const remote = snapshot(current.socket).players.find((player) => player.playerId === previous.session.playerId)
+      assert.equal(remote?.avatarId, previous.appearance.avatarId, '상대의 기본 아바타 ID가 일치해야 합니다.')
       await received(previous.socket, 'PLAYER_JOINED', ({ player }) => player.playerId === current.session.playerId)
     }
   }
   const firstSpawn = snapshot(first.socket).self
   const secondSpawn = snapshot(second.socket).self
   assert.notDeepEqual([firstSpawn.x, firstSpawn.y], [secondSpawn.x, secondSpawn.y])
+
+  await verifyAvatarChange(first, peers)
 
   const moveStarts = peers.map((peer) => peer.socket.received.length)
   const final = await walk(first)
@@ -269,6 +298,8 @@ async function verifyConnections(users) {
   await first.page.reload()
   await waitForGameSocket(first, beforeReload)
   assert.equal((await readSession(first.context)).playerId, first.session.playerId)
+  assert.equal(snapshot(first.socket).self.avatarId, first.appearance.avatarId)
+  assert.deepEqual(snapshot(first.socket).self.equipment, first.appearance.equipment)
 
   const beforeLeave = second.socket.received.length
   await first.page.getByRole('button', { name: '항구 나가기', exact: true }).click()
@@ -287,6 +318,28 @@ async function verifyConnections(users) {
     assert(!user.socket.closed, `${user.name}의 게임 연결이 유지되어야 합니다.`)
   }
   await Promise.all([second, ...others].map(logout))
+}
+
+async function verifyAvatarChange(user, peers) {
+  const previous = user.appearance
+  const choice = AVATARS.find((avatar) => avatar.id !== previous.avatarId && avatar.id !== peers[0].appearance.avatarId)
+  const items = user.page.getByRole('button', { name: '아이템', exact: true })
+  const dialog = user.page.getByRole('dialog', { name: '아이템' })
+  await items.click()
+  await dialog.getByRole('button', { name: choice.name, exact: true }).click()
+  await dialog.getByRole('button', { name: '취소', exact: true }).click()
+  assert.deepEqual(await readAppearance(user.context), previous, '취소하면 저장된 외형을 유지해야 합니다.')
+
+  const starts = [user, ...peers].map((peer) => peer.socket.received.length)
+  await items.click()
+  await dialog.getByRole('button', { name: choice.name, exact: true }).click()
+  await dialog.getByRole('button', { name: '적용', exact: true }).click()
+  const changed = await Promise.all([user, ...peers].map((peer, index) => received(peer.socket, 'EQUIPMENT_CHANGED',
+    (payload) => payload.playerId === user.session.playerId && payload.avatarId === choice.id, starts[index])))
+  for (const message of changed) assert.deepEqual(message.payload.equipment, previous.equipment)
+  await dialog.waitFor({ state: 'hidden' })
+  user.appearance = await readAppearance(user.context)
+  assert.deepEqual(user.appearance, { avatarId: choice.id, equipment: previous.equipment })
 }
 
 function samePosition(left, right) {
@@ -315,6 +368,8 @@ async function verifyReconnect(user, peers, position) {
   await waitForGameSocket(user, beforeReconnect)
   const resumed = snapshot(user.socket).self
   assert(samePosition(resumed, position) && !resumed.moving, '5초 유예 안에서 마지막 위치를 복원해야 합니다.')
+  assert.equal(resumed.avatarId, user.appearance.avatarId, '재접속 시 기본 아바타를 복원해야 합니다.')
+  assert.deepEqual(resumed.equipment, user.appearance.equipment)
 
   const leaveStarts = peers.map((peer) => peer.socket.received.length)
   await user.page.close()

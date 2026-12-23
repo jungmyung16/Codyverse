@@ -9,6 +9,35 @@ export interface Equipment {
   handheld: string | null
 }
 
+export const AVATAR_IDS = ['harbor-spirit', 'baby-seal', 'sea-otter'] as const
+export type AvatarId = (typeof AVATAR_IDS)[number]
+
+export interface Appearance {
+  avatarId: AvatarId
+  equipment: Equipment
+}
+
+export interface AvatarSelection {
+  avatarId: AvatarId | null
+  equipment: Equipment
+}
+
+export function isAvatarId(value: unknown): value is AvatarId {
+  return AVATAR_IDS.some((id) => id === value)
+}
+
+export function isAvatarSelection(value: unknown): value is AvatarSelection {
+  return isRecord(value) && (value.avatarId === null || isAvatarId(value.avatarId)) && isEquipment(value.equipment)
+}
+
+export function isAppearance(value: unknown): value is Appearance {
+  return isAvatarSelection(value) && value.avatarId !== null
+}
+
+export function sameAppearance(first: Appearance, second: Appearance) {
+  return first.avatarId === second.avatarId && sameEquipment(first.equipment, second.equipment)
+}
+
 export const EMPTY_EQUIPMENT: Equipment = { hat: null, faceAccessory: null, handheld: null }
 
 export const SLOT_TYPES = {

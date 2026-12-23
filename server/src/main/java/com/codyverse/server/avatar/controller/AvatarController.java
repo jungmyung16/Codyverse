@@ -2,6 +2,7 @@ package com.codyverse.server.avatar.controller;
 
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.avatar.dto.AvatarItems;
+import com.codyverse.server.avatar.dto.Appearance;
 import com.codyverse.server.avatar.dto.Equipment;
 import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import com.codyverse.server.avatar.service.AvatarItemService;
@@ -34,12 +35,28 @@ public class AvatarController {
 
     @PutMapping("/equipment")
     Equipment saveEquipment(@AuthenticationPrincipal CodyversePrincipal user, @RequestBody JsonNode body) {
+        return equipment.saveEquipment(user.playerId(), readEquipment(body));
+    }
+
+    @GetMapping("/appearance")
+    Appearance getAppearance(@AuthenticationPrincipal CodyversePrincipal user) {
+        return equipment.getAppearance(user.playerId());
+    }
+
+    @PutMapping("/appearance")
+    Appearance saveAppearance(@AuthenticationPrincipal CodyversePrincipal user, @RequestBody JsonNode body) {
+        if (body == null || !body.isObject() || body.size() != 2) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST);
+        }
+        String avatarId = readSlot(body, "avatarId");
+        return equipment.saveAppearance(user.playerId(), new Appearance(avatarId, readEquipment(body.get("equipment"))));
+    }
+
+    private Equipment readEquipment(JsonNode body) {
         if (body == null || !body.isObject() || body.size() != 3) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST);
         }
-        Equipment requested = new Equipment(readSlot(body, "hat"), readSlot(body, "faceAccessory"),
-                readSlot(body, "handheld"));
-        return equipment.saveEquipment(user.playerId(), requested);
+        return new Equipment(readSlot(body, "hat"), readSlot(body, "faceAccessory"), readSlot(body, "handheld"));
     }
 
     private String readSlot(JsonNode body, String name) {

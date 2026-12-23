@@ -79,6 +79,7 @@ class LocalTestLoginTest {
             assertThat(send(first, HttpRequest.newBuilder(http("/api/session/activity"))
                     .POST(HttpRequest.BodyPublishers.noBody()).build()).statusCode()).isEqualTo(403);
             assertThat(postWithCsrf(first, "/api/session/activity").statusCode()).isEqualTo(200);
+            jdbc.update("UPDATE users SET avatar_id = ? WHERE id = ?", "harbor-spirit", Long.parseLong(playerId));
             var a = new CloseListener();
             var b = new CloseListener();
             WebSocket firstSocket = connect(first, a);

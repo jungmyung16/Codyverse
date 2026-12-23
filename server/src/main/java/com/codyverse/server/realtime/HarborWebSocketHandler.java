@@ -3,7 +3,8 @@ package com.codyverse.server.realtime;
 import com.codyverse.server.auth.principal.CodyversePrincipal;
 import com.codyverse.server.auth.session.LoginSessions.EndReason;
 import com.codyverse.server.auth.session.LoginSessions.Login;
-import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.dto.Appearance;
+import com.codyverse.server.global.exception.ErrorCode;
 import com.codyverse.server.avatar.event.AvatarEquipmentSaved;
 import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import com.codyverse.server.chat.ChatChannel;
@@ -96,7 +97,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     private void enter(HarborConnection connection) {
         Instant now = clock.instant();
         long id = connection.principal.playerId();
-        Equipment saved = equipment.getEquipment(id);
+        Appearance saved = equipment.getAppearance(id);
         // DB 조회 중에 로그인이나 소켓이 종료되면 기존 아바타를 교체하지 않는다.
         EndReason reason = connection.login.endReason();
         if (reason != null) {
@@ -106,6 +107,12 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
         if (!connection.socket.isOpen()) {
             retireConnection(connection);
             connection.abort(CloseStatus.NORMAL);
+            return;
+        }
+        if (saved.avatarId() == null) {
+            retireConnection(connection);
+            connection.finish(event("ERROR", Map.of("code", ErrorCode.AVATAR_SELECTION_REQUIRED.name(),
+                    "message", ErrorCode.AVATAR_SELECTION_REQUIRED.getMessage())), CloseStatus.POLICY_VIOLATION);
             return;
         }
         // 예약 작업이 늦게 실행되어도 유예가 지난 아바타는 입장 목록에 포함하지 않는다.
@@ -125,10 +132,10 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
         if (previous == null) {
             HarborMap.Spawn spawn = map.chooseSpawn(players.values().stream().map(p -> p.player).toList());
             player = new HarborPlayer(connection.principal.getName(), connection.principal.displayName(),
-                    spawn.x(), spawn.y(), spawn.direction(), false, saved);
+                    spawn.x(), spawn.y(), spawn.direction(), false, saved.avatarId(), saved.equipment());
         } else {
             player = previous.player.at(previous.player.x(), previous.player.y(), previous.player.direction(), false)
-                    .withEquipment(saved);
+                    .withAppearance(saved);
             remove(previous, false);
             if (previous.deadline == null) {
                 previous.connection.finish(event("SESSION_REPLACED", Map.of()), CloseStatus.NORMAL);
@@ -145,7 +152,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
             if (previous.player.moving()) {
                 broadcastExcept(participant, moved(player));
             }
-            if (!previous.player.equipment().equals(saved)) {
+            if (!previous.player.avatarId().equals(saved.avatarId()) || !previous.player.equipment().equals(saved.equipment())) {
                 broadcastExcept(participant, equipmentChanged(player));
             }
         }
@@ -162,7 +169,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
             return;
         }
         // 저장 이벤트가 서로 다른 순서로 도착해도 커밋된 최신 코디를 반영한다.
-        participant.player = participant.player.withEquipment(equipment.getEquipment(event.playerId()));
+        participant.player = participant.player.withAppearance(equipment.getAppearance(event.playerId()));
         broadcastExcept(null, equipmentChanged(participant.player));
     }
 
@@ -449,7 +456,7 @@ final class HarborWebSocketHandler extends TextWebSocketHandler {
     }
 
     private TextMessage equipmentChanged(HarborPlayer player) {
-        return event("EQUIPMENT_CHANGED", Map.of("playerId", player.playerId(), "equipment", player.equipment()));
+        return event("EQUIPMENT_CHANGED", Map.of("playerId", player.playerId(), "avatarId", player.avatarId(), "equipment", player.equipment()));
     }
 
     private void invalidMessage(HarborConnection connection) {

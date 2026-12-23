@@ -1,21 +1,23 @@
-import { FRAMES_PER_DIRECTION, getAvatarLayers } from '../../game/systems/avatarEquipment'
-import type { Equipment } from './equipment'
+import { FRAMES_PER_DIRECTION, getAvatarAsset, getAvatarLayers } from '../../game/systems/avatarEquipment'
+import type { AvatarId, Equipment } from './equipment'
 
 const SCALE = 3
 const DIRECTIONS = ['정면', '왼쪽', '오른쪽', '뒷면']
 
 interface AvatarPreviewProps {
+  avatarId: AvatarId
   equipment: Equipment
   direction: number
   onDirectionChange: (direction: number) => void
 }
 
-export default function AvatarPreview({ equipment, direction, onDirectionChange }: AvatarPreviewProps) {
-  const layers = getAvatarLayers(equipment, direction * FRAMES_PER_DIRECTION)
+export default function AvatarPreview({ avatarId, equipment, direction, onDirectionChange }: AvatarPreviewProps) {
+  const layers = getAvatarLayers(avatarId, equipment, direction * FRAMES_PER_DIRECTION)
+  const { name } = getAvatarAsset(avatarId)
 
   return (
     <div className="harbor-avatar-preview">
-      <div className="harbor-avatar-sprite" role="img" aria-label={`항구 정령 ${DIRECTIONS[direction]} 미리보기`}>
+      <div className="harbor-avatar-sprite" role="img" aria-label={`${name} ${DIRECTIONS[direction]} 미리보기`}>
         {layers.map(({ sheet, frame, x, y }) => (
           <span key={sheet.key} className="harbor-avatar-layer" style={{
             width: sheet.frameWidth * SCALE,
@@ -28,7 +30,7 @@ export default function AvatarPreview({ equipment, direction, onDirectionChange 
           }} />
         ))}
       </div>
-      <p>항구 정령</p>
+      <p>{name}</p>
       <div className="harbor-preview-directions" aria-label="바라보는 방향">
         {DIRECTIONS.map((label, index) => (
           <button key={label} type="button" className="harbor-choice" aria-pressed={index === direction}

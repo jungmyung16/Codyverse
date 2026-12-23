@@ -1,0 +1,38 @@
+.avatar-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.avatar-choice {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 2px;
+  border: 2px solid var(--color-ink);
+  border-radius: 5px;
+  background: var(--color-cream);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  word-break: keep-all;
+}
+
+.avatar-choice-sprite {
+  width: 64px;
+  height: 64px;
+  background-repeat: no-repeat;
+  image-rendering: pixelated;
+}
+
+.avatar-choice[aria-pressed='true'] {
+  border-color: var(--color-action);
+  box-shadow: inset 0 0 0 2px var(--color-action);
+  background: var(--color-mint);
+}
+
+.avatar-choice:hover:enabled { background: #ffe0a2; }
+.avatar-choice:disabled { cursor: default; opacity: .65; }

@@ -1,12 +1,16 @@
-import avatar from '../assets/avatar/harbor-spirit/sprite.json'
+import harborSpirit from '../assets/avatar/harbor-spirit/sprite.json'
+import babySeal from '../assets/avatar/baby-seal/sprite.json'
+import seaOtter from '../assets/avatar/sea-otter/sprite.json'
 import catalog from '../assets/items/items.json'
 import { SLOT_TYPES } from '../../features/avatar/equipment'
-import type { Equipment, EquipmentSlot } from '../../features/avatar/equipment'
+import type { AvatarId, Equipment, EquipmentSlot } from '../../features/avatar/equipment'
 
-export const PLAYER_TEXTURE = avatar.id
-export const PLAYER_FRAME_SIZE = avatar.frameWidth
-export const PLAYER_GROUND = avatar.ground
-export const FRAMES_PER_DIRECTION = avatar.columns
+const avatars = { 'harbor-spirit': harborSpirit, 'baby-seal': babySeal, 'sea-otter': seaOtter }
+
+export const PLAYER_TEXTURE = harborSpirit.id
+export const PLAYER_FRAME_SIZE = harborSpirit.frameWidth
+export const PLAYER_GROUND = harborSpirit.ground
+export const FRAMES_PER_DIRECTION = harborSpirit.columns
 
 interface AvatarSheet {
   key: string
@@ -23,20 +27,34 @@ interface ItemAsset {
   icon: string
 }
 
-const avatarPath = `/game-assets/avatar/${avatar.id}/`
 const itemsPath = '/game-assets/items/'
 const itemAssets: Record<string, ItemAsset> = catalog.items
 
-function bodySheet(key: string, file: string): AvatarSheet {
+function avatarSheets(avatarId: AvatarId) {
+  const avatar = avatars[avatarId]
+  function bodySheet(key: string, file: string): AvatarSheet {
+    return {
+      key, url: `/game-assets/avatar/${avatarId}/${file}`,
+      frameWidth: avatar.frameWidth, frameHeight: avatar.frameHeight, columns: avatar.columns,
+    }
+  }
+  const body = bodySheet(avatarId, avatar.body)
   return {
-    key, url: avatarPath + file,
-    frameWidth: avatar.frameWidth, frameHeight: avatar.frameHeight, columns: avatar.columns,
+    body,
+    bodyWithHat: avatar.bodyWithHat === avatar.body ? body : bodySheet(`${avatarId}-with-hat`, avatar.bodyWithHat),
+    grip: bodySheet(`${avatarId}-grip`, avatar.grip),
   }
 }
 
-const body = bodySheet(PLAYER_TEXTURE, avatar.body)
-const bodyWithHat = bodySheet(`${PLAYER_TEXTURE}-with-hat`, avatar.bodyWithHat)
-const grip = bodySheet(`${PLAYER_TEXTURE}-grip`, avatar.grip)
+const sheets = {
+  'harbor-spirit': avatarSheets('harbor-spirit'),
+  'baby-seal': avatarSheets('baby-seal'),
+  'sea-otter': avatarSheets('sea-otter'),
+}
+
+export function getAvatarAsset(avatarId: AvatarId) {
+  return { name: avatars[avatarId].name, body: sheets[avatarId].body }
+}
 
 function itemSheet(id: string, item: ItemAsset): AvatarSheet {
   return {
@@ -45,7 +63,10 @@ function itemSheet(id: string, item: ItemAsset): AvatarSheet {
   }
 }
 
-export const AVATAR_SHEETS = [body, bodyWithHat, grip, ...Object.entries(itemAssets).map(([id, item]) => itemSheet(id, item))]
+export const AVATAR_SHEETS = [
+  ...Object.values(sheets).flatMap(({ body, bodyWithHat, grip }) => body === bodyWithHat ? [body, grip] : [body, bodyWithHat, grip]),
+  ...Object.entries(itemAssets).map(([id, item]) => itemSheet(id, item)),
+]
 
 export function getItemAsset(id: string, slot: EquipmentSlot) {
   const item = Object.hasOwn(itemAssets, id) ? itemAssets[id] : undefined
@@ -61,10 +82,12 @@ export interface AvatarLayer {
 }
 
 type Anchor = { hat: number[]; face: number[]; hand: number[] }
-const anchors: Record<string, Anchor> = avatar.anchors
 
 // 모든 좌표는 아바타의 발 중앙을 기준으로 한다. Phaser와 미리보기가 같은 규칙을 사용한다.
-export function getAvatarLayers(equipment: Equipment, frame: number): AvatarLayer[] {
+export function getAvatarLayers(avatarId: AvatarId, equipment: Equipment, frame: number): AvatarLayer[] {
+  const avatar = avatars[avatarId]
+  const { body, bodyWithHat, grip } = sheets[avatarId]
+  const anchors: Record<string, Anchor> = avatar.anchors
   const anchor = anchors[String(frame)]
   if (!anchor) return []
   const direction = Math.floor(frame / FRAMES_PER_DIRECTION)

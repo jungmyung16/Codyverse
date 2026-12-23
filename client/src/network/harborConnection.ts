@@ -1,11 +1,11 @@
 import { getSession } from '../api/auth'
-import { saveEquipment as saveAvatarEquipment } from '../api/avatar'
+import { saveAppearance as saveAvatarAppearance } from '../api/avatar'
 import { ApiError, apiUrl } from '../api/http'
-import type { Equipment } from '../features/avatar/equipment'
+import type { Appearance } from '../features/avatar/equipment'
 import { readHarborMessage } from './harborMessages'
 import type { ChatRequest, HarborMessage, HarborSnapshot, MovementState, PlayerState } from './harborMessages'
 
-export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'error' | 'replaced' | 'expired' | 'left'
+export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'error' | 'replaced' | 'expired' | 'left' | 'avatar-required'
 
 interface ConnectionOptions {
   playerId: string
@@ -94,6 +94,10 @@ export class HarborConnection {
       this.stop(message.type === 'SESSION_EXPIRED' ? 'expired' : 'replaced')
       return
     }
+    if (message.type === 'ERROR' && message.payload.code === 'AVATAR_SELECTION_REQUIRED') {
+      this.stop('avatar-required')
+      return
+    }
     if (message.type === 'HARBOR_SNAPSHOT') {
       const { payload } = message
       if (payload.mapId !== 'harbor' || payload.self.playerId !== this.options.playerId) {
@@ -134,13 +138,13 @@ export class HarborConnection {
         this.players.delete(message.payload.playerId)
         break
       case 'EQUIPMENT_CHANGED': {
-        const { playerId, equipment } = message.payload
+        const { playerId, avatarId, equipment } = message.payload
         if (playerId === this.options.playerId) {
-          this.snapshot.self = { ...this.snapshot.self, equipment }
+          this.snapshot.self = { ...this.snapshot.self, avatarId, equipment }
           this.equipmentRevision++
         } else {
           const player = this.players.get(playerId)
-          if (player) this.players.set(playerId, { ...player, equipment })
+          if (player) this.players.set(playerId, { ...player, avatarId, equipment })
         }
         break
       }
@@ -213,7 +217,7 @@ export class HarborConnection {
         window.clearTimeout(this.timer)
         this.timer = undefined
       }
-    } else if (!this.socket && this.status !== 'replaced' && this.status !== 'left' && this.status !== 'expired') {
+    } else if (!this.socket && this.status !== 'replaced' && this.status !== 'left' && this.status !== 'expired' && this.status !== 'avatar-required') {
       this.start()
     }
   }
@@ -240,7 +244,7 @@ export class HarborConnection {
     }
   }
 
-  async saveEquipment(equipment: Equipment, signal: AbortSignal) {
+  async saveAppearance(appearance: Appearance, signal: AbortSignal) {
     const socket = this.socket
     const revision = this.equipmentRevision
     if (!socket || !this.snapshot || !this.canSend() || this.suspended || signal.aborted || this.equipmentRequest) {
@@ -252,14 +256,14 @@ export class HarborConnection {
     const abort = () => request.abort()
     signal.addEventListener('abort', abort, { once: true })
     try {
-      const saved = await saveAvatarEquipment(equipment, request.signal)
+      const saved = await saveAvatarAppearance(appearance, request.signal)
       if (request.signal.aborted || this.socket !== socket || !this.snapshot || !this.canSend() || this.suspended) {
         throw new Error('항구 연결이 바뀌었어요. 저장 상태를 다시 확인해 주세요.')
       }
 
       // 변경 이벤트가 먼저 도착했다면 최신 실시간 상태를 보존한다.
       if (this.equipmentRevision === revision) {
-        this.receive({ type: 'EQUIPMENT_CHANGED', payload: { playerId: this.options.playerId, equipment: saved } })
+        this.receive({ type: 'EQUIPMENT_CHANGED', payload: { playerId: this.options.playerId, ...saved } })
       }
     } finally {
       signal.removeEventListener('abort', abort)
@@ -284,7 +288,7 @@ export class HarborConnection {
     this.joined = false
   }
 
-  stop(status: 'error' | 'replaced' | 'expired' | 'left') {
+  stop(status: 'error' | 'replaced' | 'expired' | 'left' | 'avatar-required') {
     this.cancelSessionCheck()
     this.closeSocket()
     this.show(status)

@@ -1,6 +1,7 @@
 package com.codyverse.server.avatar;
 
 import com.codyverse.server.avatar.dto.Equipment;
+import com.codyverse.server.avatar.dto.Appearance;
 import com.codyverse.server.avatar.service.AvatarEquipmentService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +48,7 @@ class AvatarEquipmentTest {
     private static final String ORIGIN = "http://localhost:5173";
     private static final String ITEMS = "/api/avatar/items";
     private static final String EQUIPMENT = "/api/avatar/equipment";
+    private static final String APPEARANCE = "/api/avatar/appearance";
     private static final Equipment EMPTY = new Equipment(null, null, null);
     private static final Equipment FIRST = new Equipment("hat_sailor", "face_round_glasses", "hand_lantern");
     private static final Equipment SECOND = new Equipment("hat_beanie", "face_sunglasses", "hand_coffee");
@@ -100,8 +102,13 @@ class AvatarEquipmentTest {
             assertSaved(first, FIRST);
             assertThat(equipment.getEquipment(playerId)).isEqualTo(FIRST);
             assertThat(equipment.getEquipment(otherId)).isEqualTo(EMPTY);
+            assertError(get(first, "/api/harbor/entry"), 409, "AVATAR_SELECTION_REQUIRED");
+            assertThat(equipment.getAppearance(playerId)).isEqualTo(new Appearance(null, FIRST));
+            assertAppearanceSaved(first, new Appearance("baby-seal", FIRST));
+            assertAppearanceSaved(other, new Appearance("sea-otter", EMPTY));
             var entry = get(first, "/api/harbor/entry");
             assertThat(entry.statusCode()).isEqualTo(200);
+            assertThat(json.readTree(entry.body()).path("avatarId").asString()).isEqualTo("baby-seal");
             assertThat(json.readTree(entry.body()).get("equipment"))
                     .isEqualTo(json.readTree(json.writeValueAsString(FIRST)));
             var otherEntry = get(other, "/api/harbor/entry");
@@ -115,7 +122,7 @@ class AvatarEquipmentTest {
             logout(first);
             assertError(put(first, json.writeValueAsString(EMPTY), false), 401, "SESSION_REQUIRED");
             assertThat(login(first, name)).isEqualTo(playerId);
-            assertThat(equipment.getEquipment(playerId)).isEqualTo(partial);
+            assertThat(equipment.getAppearance(playerId)).isEqualTo(new Appearance("baby-seal", partial));
             assertSaved(first, EMPTY);
             assertThat(equipment.getEquipment(playerId)).isEqualTo(EMPTY);
             assertThat(rows(playerId)).isZero();
@@ -152,27 +159,29 @@ class AvatarEquipmentTest {
     }
 
     @Test
-    void concurrentSavesKeepACompleteEquipmentSetEvenForNewUsers() throws Exception {
+    void concurrentSavesKeepACompleteAppearanceEvenForNewUsers() throws Exception {
         try (var client = client(); var executor = Executors.newFixedThreadPool(2)) {
             long playerId = login(client, name);
+            var firstAppearance = new Appearance("harbor-spirit", FIRST);
+            var secondAppearance = new Appearance("baby-seal", SECOND);
             var ready = new CountDownLatch(2);
             var start = new CountDownLatch(1);
             var first = executor.submit(() -> {
                 ready.countDown();
                 start.await();
-                return equipment.saveEquipment(playerId, FIRST);
+                return equipment.saveAppearance(playerId, firstAppearance);
             });
             var second = executor.submit(() -> {
                 ready.countDown();
                 start.await();
-                return equipment.saveEquipment(playerId, SECOND);
+                return equipment.saveAppearance(playerId, secondAppearance);
             });
             boolean bothReady = ready.await(5, TimeUnit.SECONDS);
             start.countDown();
             assertThat(bothReady).isTrue();
-            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(FIRST);
-            assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(SECOND);
-            assertThat(equipment.getEquipment(playerId)).isIn(FIRST, SECOND);
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(firstAppearance);
+            assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(secondAppearance);
+            assertThat(equipment.getAppearance(playerId)).isIn(firstAppearance, secondAppearance);
             assertThat(rows(playerId)).isEqualTo(3);
         }
     }
@@ -182,7 +191,8 @@ class AvatarEquipmentTest {
         try (var first = client(); var other = client()) {
             long playerId = login(first, name);
             long otherId = login(other, otherName);
-            assertSaved(first, FIRST);
+            assertAppearanceSaved(first, new Appearance("harbor-spirit", FIRST));
+            assertAppearanceSaved(other, new Appearance("sea-otter", EMPTY));
             var a = new Listener();
             var b = new Listener();
             WebSocket socketA = connect(first, a);
@@ -198,9 +208,9 @@ class AvatarEquipmentTest {
                 assertThat(expectEvent(a, "PLAYER_JOINED").path("player").path("playerId").asString())
                         .isEqualTo(Long.toString(otherId));
 
-                assertSaved(first, SECOND);
-                assertEquipmentEvent(a, playerId, SECOND);
-                assertEquipmentEvent(b, playerId, SECOND);
+                assertAppearanceSaved(first, new Appearance("baby-seal", SECOND));
+                assertAppearanceEvent(a, playerId, "baby-seal", SECOND);
+                assertAppearanceEvent(b, playerId, "baby-seal", SECOND);
                 assertThat(equipment.getEquipment(playerId)).isEqualTo(SECOND);
                 assertThat(equipment.getEquipment(otherId)).isEqualTo(EMPTY);
 
@@ -214,12 +224,16 @@ class AvatarEquipmentTest {
                         .isEqualTo(Long.toString(playerId));
                 var resumed = new Listener();
                 reentered = connect(first, resumed);
-                assertEquipment(expectEvent(resumed, "HARBOR_SNAPSHOT").path("self"), SECOND);
-                assertEquipment(expectEvent(b, "PLAYER_JOINED").path("player"), SECOND);
+                JsonNode resumedSelf = expectEvent(resumed, "HARBOR_SNAPSHOT").path("self");
+                assertThat(resumedSelf.path("avatarId").asString()).isEqualTo("baby-seal");
+                assertEquipment(resumedSelf, SECOND);
+                JsonNode joined = expectEvent(b, "PLAYER_JOINED").path("player");
+                assertThat(joined.path("avatarId").asString()).isEqualTo("baby-seal");
+                assertEquipment(joined, SECOND);
 
                 assertSaved(first, EMPTY);
-                assertEquipmentEvent(resumed, playerId, EMPTY);
-                assertEquipmentEvent(b, playerId, EMPTY);
+                assertAppearanceEvent(resumed, playerId, "baby-seal", EMPTY);
+                assertAppearanceEvent(b, playerId, "baby-seal", EMPTY);
                 logout(first);
                 logout(other);
             } finally {
@@ -231,6 +245,34 @@ class AvatarEquipmentTest {
                     reentered.abort();
                 }
             }
+        }
+    }
+
+    @Test
+    void requiresInitialSelectionAndRejectsPartialAppearanceChanges() throws Exception {
+        try (var client = client()) {
+            assertError(get(client, APPEARANCE), 401, "SESSION_REQUIRED");
+            long playerId = login(client, name);
+            var initial = json.readTree(get(client, APPEARANCE).body());
+            assertThat(initial.path("avatarId").isNull()).isTrue();
+            assertEquipment(initial, EMPTY);
+            var listener = new Listener();
+            var socket = client.newWebSocketBuilder().header("Origin", ORIGIN)
+                    .buildAsync(URI.create("ws://127.0.0.1:" + port + "/ws/harbor"), listener).get(5, TimeUnit.SECONDS);
+            try {
+                assertThat(expectEvent(listener, "ERROR").path("code").asString()).isEqualTo("AVATAR_SELECTION_REQUIRED");
+            } finally {
+                socket.abort();
+            }
+            var selected = new Appearance("harbor-spirit", FIRST);
+            assertError(putAppearance(client, selected, false), 403, "CSRF_INVALID");
+            assertAppearanceSaved(client, selected);
+            assertError(putAppearance(client, new Appearance("missing", SECOND), true), 400, "INVALID_AVATAR");
+            assertError(putAppearance(client, new Appearance(null, SECOND), true), 400, "INVALID_AVATAR");
+            assertError(putAppearance(client, new Appearance("sea-otter", new Equipment("missing", null, null)), true), 400, "INVALID_EQUIPMENT");
+            assertThat(equipment.getAppearance(playerId)).isEqualTo(selected);
+            assertAppearanceSaved(client, new Appearance("sea-otter", FIRST));
+            assertThat(equipment.getAppearance(playerId)).isEqualTo(new Appearance("sea-otter", FIRST));
         }
     }
 
@@ -278,6 +320,19 @@ class AvatarEquipmentTest {
         return send(client, request.build());
     }
 
+    private HttpResponse<String> putAppearance(HttpClient client, Appearance requested, boolean csrf) throws Exception {
+        var request = HttpRequest.newBuilder(http(APPEARANCE)).header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(requested)));
+        if (csrf) addCsrf(client, request);
+        return send(client, request.build());
+    }
+
+    private void assertAppearanceSaved(HttpClient client, Appearance requested) throws Exception {
+        var response = putAppearance(client, requested, true);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(json.readTree(response.body())).isEqualTo(json.readTree(json.writeValueAsString(requested)));
+    }
+
     private void addCsrf(HttpClient client, HttpRequest.Builder request) throws Exception {
         var response = get(client, "/api/csrf");
         assertThat(response.statusCode()).isEqualTo(200);
@@ -310,9 +365,10 @@ class AvatarEquipmentTest {
         }
     }
 
-    private void assertEquipmentEvent(Listener listener, long playerId, Equipment expected) throws Exception {
+    private void assertAppearanceEvent(Listener listener, long playerId, String avatarId, Equipment expected) throws Exception {
         JsonNode payload = expectEvent(listener, "EQUIPMENT_CHANGED");
         assertThat(payload.get("playerId").asString()).isEqualTo(Long.toString(playerId));
+        assertThat(payload.path("avatarId").asString()).isEqualTo(avatarId);
         assertEquipment(payload, expected);
     }
 
