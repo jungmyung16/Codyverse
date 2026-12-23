@@ -70,7 +70,7 @@ COMMIT;
 
 ## 초기 아이템
 
-아래 9개 아이템을 Flyway로 등록한다. 웹은 API에서 받은 `id`로 Phaser의 스프라이트를 찾는다.
+`V2__create_avatar_tables.sql`에서 아바타 관련 테이블을 만들고 `V3__seed_avatar_items.sql`에서 아래 9개 아이템을 Flyway로 등록한다. 웹은 API에서 받은 `id`로 Phaser의 스프라이트를 찾는다.
 
 | ID | 이름 | 슬롯 |
 | --- | --- | --- |

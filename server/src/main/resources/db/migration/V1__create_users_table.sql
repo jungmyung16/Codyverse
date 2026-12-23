@@ -1,0 +1,5 @@
+CREATE TABLE users (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    discord_user_id TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL
+);
