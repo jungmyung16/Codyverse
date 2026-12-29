@@ -64,7 +64,7 @@ server/src/main/java/com/codyverse/server/
 
 ### 기본 아바타 선택과 변경 (P4 확장)
 
-`users.avatar_id`에 기본 아바타 선택을 저장하고 기존 사용자 행의 잠금으로 아바타와 장착 슬롯 변경을 한 트랜잭션에서 처리한다. `avatar`는 외형 조회·저장 API 및 허용 ID 검증을 제공하며 `auth`는 기존 세션을 사용한다. `harbor`와 `realtime`은 선택이 있는 사용자에게 입장을 허용하고, 스냅샷 및 변경 이벤트에 해당 ID와 장착 슬롯을 포함한다. 커밋 이후 기존 이벤트 처리에서 가장 최신 외형을 조회하여 활성·유예 중인 플레이어에 적용한다. [서버 상세 계획](plans/active/p4-avatar-selection.md)
+`users.avatar_id`에 기본 아바타 선택을 저장하고 기존 사용자 행의 잠금으로 아바타와 장착 슬롯 변경을 한 트랜잭션에서 처리한다. `avatar`는 외형 조회·저장 API 및 허용 ID 검증을 제공하며 `auth`는 기존 세션을 사용한다. `harbor`와 `realtime`은 선택이 있는 사용자에게 입장을 허용하고, 스냅샷 및 변경 이벤트에 해당 ID와 장착 슬롯을 포함한다. 커밋 이후 기존 이벤트 처리에서 가장 최신 외형을 조회하여 활성·유예 중인 플레이어에 적용한다. [서버 완료 기록](plans/completed/p4-avatar-selection.md)
 
 ## 공용 맵과 실시간 상태 구현
 

@@ -74,7 +74,7 @@ OAuth 시작과 콜백은 브라우저 이동으로 처리한다. 아래 API는 
 - 기존 세션과 슬롯 전용 API를 유지한다. 슬롯 전용 저장은 기본 아바타 ID를 유지한다. 타입 오류나 필드 누락은 400 `INVALID_REQUEST`, 미지원 ID 또는 저장 요청의 `avatarId: null`은 400 `INVALID_AVATAR`, 기존 슬롯 오류는 400 `INVALID_EQUIPMENT`로 응답한다.
 - 미선택 계정의 `GET /api/harbor/entry`는 409 `AVATAR_SELECTION_REQUIRED`로 응답하며, 선택 성공 후 입장 응답에 `avatarId`를 추가한다. 미선택 계정이 WebSocket 입장을 시도하면 플레이어 등록 전 `ERROR`의 `AVATAR_SELECTION_REQUIRED`를 전송하고 소켓을 종료한다.
 - 실시간 `Player`에 `avatarId`를 추가하고, 스냅샷과 플레이어 입장 이벤트 및 `EQUIPMENT_CHANGED`의 payload에 저장된 ID를 포함한다. 변경 이벤트 payload는 `{ playerId, avatarId, equipment }`이며 아바타와 장착 상태를 함께 갱신한다. 이동·채팅·손인사 등의 메시지 형식은 기존 규칙을 사용한다.
-- [서버 상세 계획](plans/active/p4-avatar-selection.md) · [클라이언트 상세 계획](../client/plans/active/p4-avatar-selection.md)
+- [서버 완료 기록](plans/completed/p4-avatar-selection.md) · [클라이언트 완료 기록](../client/plans/completed/p4-avatar-selection.md)
 
 ### 오늘의 질문과 답변
 

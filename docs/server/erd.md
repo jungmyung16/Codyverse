@@ -75,7 +75,7 @@ COMMIT;
 
 `V5__add_user_avatar_id.sql`에서 `users`에 `avatar_id TEXT`를 추가한다. 값은 미선택 상태인 `NULL`과 `harbor-spirit`, `baby-seal`, `sea-otter`만 허용하도록 CHECK 제약을 정의한다. 이전 계정의 새 컬럼 값은 `NULL`로 두고 기존 아이템 장착 행을 그대로 보존한다. 기본 아바타를 선택할 때 사용자 행에 ID를 저장하며, 이후 디스코드 로그인에서 표시 이름을 갱신해도 해당 값을 유지한다.
 
-기본 아바타와 `avatar_equipment`의 변경은 사용자 행의 잠금을 사용해 한 트랜잭션에서 확정한다. 위 테이블 생성 SQL에는 해당 컬럼과 제약을 포함한다. [서버 상세 계획](plans/active/p4-avatar-selection.md)
+기본 아바타와 `avatar_equipment`의 변경은 사용자 행의 잠금을 사용해 한 트랜잭션에서 확정한다. 위 테이블 생성 SQL에는 해당 컬럼과 제약을 포함한다. [서버 완료 기록](plans/completed/p4-avatar-selection.md)
 
 ## 초기 아이템
 
