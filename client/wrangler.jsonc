@@ -1,0 +1,15 @@
+{
+  "name": "codyverse",
+  "compatibility_date": "2026-12-23",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "workers_dev": false,
+  "routes": [
+    {
+      "pattern": "codyverse.dpdns.org",
+      "custom_domain": true
+    }
+  ]
+}

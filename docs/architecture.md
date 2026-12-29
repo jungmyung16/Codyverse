@@ -2,18 +2,18 @@
 
 ## 저장소와 구성 요소
 
-하나의 저장소에서 웹과 서버를 관리하고 각각 빌드·배포한다. React와 Phaser의 역할은 [클라이언트 설계](client/architecture.md), Spring Boot의 패키지와 상태 관리는 [서버 설계](server/architecture.md)에 정리한다.
+하나의 저장소에서 웹과 서버를 관리하고 변경 경로에 따라 빌드·배포한다. React와 Phaser의 역할은 [클라이언트 설계](client/architecture.md), Spring Boot의 패키지와 상태 관리는 [서버 설계](server/architecture.md)에 정리한다.
 
 | 위치 | 기술 | 역할 |
 | --- | --- | --- |
 | `client/` | React · Phaser · TypeScript · Vite | React는 입장 안내와 게시판을 맡는다. Phaser는 항구 맵, 아바타 이동과 머리 위 말풍선을 맡는다. |
 | `server/` | Spring Boot · Java 25 | 디스코드 멤버 확인, 사용자 식별과 항구 입장, 실시간 위치·교류, 질문·답변을 맡는다. |
 | `shared/` | Tiled JSON · 통신 스키마 | 양쪽 애플리케이션이 함께 사용하는 맵과 향후 자동 검증에 사용할 스키마를 관리한다. |
-| `.github/workflows/` | GitHub Actions | 웹과 서버의 변경 경로별 검증 작업을 정의할 위치다. |
-| `infra/nginx/` | Nginx | EC2에서 공개 API 도메인의 HTTPS 요청과 WebSocket 연결을 받아 Spring으로 전달한다. |
-| `infra/deploy/`, `infra/backup/` | 운영 스크립트 | 서버 배포 작업과 데이터베이스 백업 작업을 각각 관리한다. |
-| 서울 리전 EC2 | PostgreSQL · Flyway | Spring과 같은 EC2에서 실행하고 EBS에 사용자 기록, 아바타 착용 상태, 오늘의 질문과 답변을 저장한다. Spring은 내부 연결로 접근하며 Flyway로 데이터베이스 스키마를 관리한다. |
-| 서울 리전 S3 | `pg_dump` 백업 | EC2의 예약 작업에서 생성한 PostgreSQL 백업을 비공개 버킷에 저장한다. |
+| `.github/workflows/` | GitHub Actions (예정) | PR에서 변경 범위를 검증하고 `main` 병합 후 운영 배포를 순서대로 실행한다. |
+| `infra/nginx/` | Nginx | 공개 API 도메인의 HTTPS 요청과 WebSocket 연결을 받아 Spring으로 전달한다. |
+| `infra/deploy/`, `infra/backup/` | 운영 스크립트 (예정) | 서버 교체·복귀와 정기·배포 직전 백업을 담당한다. |
+| SJNoDE 서울 VPS 1대 (이전 예정) | Nginx · Spring Boot · PostgreSQL | Spring은 내부 연결로 DB에 접근한다. 사용자 기록, 아바타와 코디, 오늘의 질문과 답변을 저장하고 Flyway로 스키마를 관리한다. |
+| Cloudflare R2 Standard (예정) | 비공개 백업 저장소 | VPS에서 암호화한 PostgreSQL 백업을 30일간 보관한다. |
 | `docs/` | Markdown | 제품과 게임 기획, 공통 통신 요구사항, 배포, 기능 계획을 관리한다. |
 
 ## 공용 데이터
@@ -24,12 +24,16 @@
 - **아이템** — 서버가 Flyway로 공용 아이템을 등록하고 웹은 API로 받은 ID에 맞춰 스프라이트를 선택한다. [초기 아이템](server/erd.md#초기-아이템)
 
 ## 요청과 상태의 흐름
+현재 API와 DB는 AWS EC2에서 운영한다. 아래는 SJNoDE 이전 후의 구성이다. 서버를 옮길 때 웹과 API의 공개 주소를 유지하고 API가 가리키는 IP만 변경한다.
+
+운영 배포는 GitHub Actions가 담당한다. 웹은 Wrangler로 Cloudflare에 배포하고, 서버는 Cloudflare Tunnel과 Access를 통해 VPS에 접속해 교체한다. 웹과 서버를 함께 바꿀 때는 서버 검증이 끝난 뒤 웹을 공개한다. [이전 및 배포 순서](deployment.md#배포-순서)
 
 ```text
-브라우저 ─┬─ HTTPS ──────────→ Cloudflare Workers Static Assets
-         └─ HTTPS·WSS ──────→ 서울 EC2 [Nginx → Spring Boot → PostgreSQL]
-                                                 └─ Discord 멤버 확인
-서울 EC2 [PostgreSQL → 예약 백업 작업] → 서울 S3 비공개 버킷
+브라우저 ─┬─ HTTPS ──────→ Cloudflare Workers Static Assets
+         └─ HTTPS·WSS ──→ SJNoDE VPS의 Nginx → Spring Boot ─┬─ PostgreSQL (내부 연결)
+                                                        └─ Discord 멤버 확인
+
+VPS의 백업 작업 → PostgreSQL 덤프 압축·암호화 → Cloudflare R2 비공개 버킷
 ```
 
 - Vite와 Spring은 각 프로젝트에서 실행한다. 로컬 개발에서는 Vite 프록시를 통해 Spring의 HTTP 요청과 실시간 연결을 함께 확인할 수 있다.
