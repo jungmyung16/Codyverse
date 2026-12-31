@@ -88,6 +88,9 @@ logs/
 /infra/backup/*.sql.gz
 /infra/backup/*.dump
 /infra/backup/*.backup
+*.dump.age
+rclone.conf
+healthchecks.url
 
 # 로컬 작업 지침과 기획 자료
 /AGENTS.md
@@ -95,5 +98,6 @@ logs/
 /docs/feature-proposals.md
 /docs/local-testing.md
 /docs/server/oci.md
+/docs/server/sjnode.md
 /.agents/
 /screenshot/
