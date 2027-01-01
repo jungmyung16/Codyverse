@@ -1,0 +1,111 @@
+name: PR 검증
+
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    name: 변경 범위 확인
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      client: ${{ steps.scope.outputs.client }}
+      server: ${{ steps.scope.outputs.server }}
+    steps:
+      - id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              ...context.repo,
+              pull_number: context.issue.number,
+              per_page: 100,
+            })
+
+            // 한쪽 영역에서 파일을 옮기거나 삭제한 경우도 검증한다.
+            const paths = files.flatMap(file => [file.filename, file.previous_filename]).filter(Boolean)
+            const changed = prefix => paths.some(path => path.startsWith(prefix))
+
+            // PR 파일 목록 API는 최대 3,000개까지만 반환한다.
+            const both = files.length >= 3000 || changed('shared/maps/') || changed('.github/workflows/')
+            core.setOutput('client', both || changed('client/'))
+            core.setOutput('server', both || changed('server/'))
+
+  client:
+    name: 웹 린트 및 빌드
+    needs: changes
+    if: needs.changes.outputs.client == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+
+  server:
+    name: 서버 테스트 및 JAR 빌드
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: codyverse_ci
+          POSTGRES_USER: codyverse_ci
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U codyverse_ci -d codyverse_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: 격리된 DB로 테스트하고 실행 JAR 빌드
+        env:
+          SPRING_PROFILES_ACTIVE: local
+          LOCAL_TEST_LOGIN_ENABLED: 'false'
+          DB_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/codyverse_ci
+          DB_USERNAME: codyverse_ci
+          DB_PASSWORD: ci-only
+          DISCORD_CLIENT_ID: '12345'
+          DISCORD_CLIENT_SECRET: test-secret
+          DISCORD_GUILD_ID: '1'
+          API_BASE_URL: http://localhost:8080
+          WEB_ORIGIN: http://localhost:5173
+        run: |
+          chmod +x ./gradlew
+          ./gradlew test bootJar
