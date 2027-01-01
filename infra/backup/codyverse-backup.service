@@ -1,0 +1,16 @@
+[Unit]
+Description=Codyverse PostgreSQL backup to Cloudflare R2
+Wants=network-online.target postgresql@16-main.service
+After=network-online.target postgresql@16-main.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/codyverse-backup daily
+# 시간 초과나 강제 종료도 포함하며 알림 전송 오류는 백업 결과와 별도로 기록한다.
+ExecStopPost=-/usr/local/sbin/codyverse-backup notify
+TimeoutStartSec=1h
+UMask=0077
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=full
+NoNewPrivileges=yes

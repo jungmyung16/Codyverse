@@ -59,7 +59,7 @@ GitHub 기본 브랜치는 `develop`으로 설정해 작업 PR을 통합한다. 
 
 SJNoDE에서 첫 수동 배포와 복원 검증을 마친 뒤 운영 자동 배포를 켠다. `.github/workflows/`에 검증·배포 절차를 정의하고 서버 교체와 백업 스크립트를 각각 `infra/deploy/`, `infra/backup/`에 둔다.
 
-1. **PR 검증** — `develop`·`main` 대상 PR에서 변경한 영역을 검증한다. 웹은 `client/`에서 `npm ci`, `npm run lint`, `npm run build`를 실행한다. 서버는 Java 25와 운영 DB에서 분리된 테스트용 PostgreSQL을 준비한 뒤 `server/`에서 `./gradlew test bootJar`를 실행한다. 검증 작업에는 운영 인증 정보를 제공하지 않는다.
+1. **[PR 검증](../.github/workflows/pr-checks.yml)** — `develop`·`main` 대상 PR에서 `client/` 변경은 Node.js 24로 `npm ci`, `npm run lint`, `npm run build`를 실행한다. `server/` 변경은 Java 25와 작업마다 새로 띄운 PostgreSQL 16으로 `./gradlew test bootJar`를 실행한다. 공용 맵이나 워크플로가 바뀌면 두 작업을 모두 실행한다. 이름이 바뀐 파일은 이전 경로도 확인하고, 변경 파일 목록이 3,000개에 이르면 양쪽을 모두 검증한다. PR에는 운영 인증 정보를 제공하지 않는다.
 2. **배포 준비** — `main`에 병합된 커밋에서 배포 대상의 검증과 빌드를 다시 실행한다. 그때 만든 파일을 그대로 배포한다. 운영 배포는 웹과 서버에 같은 동시 실행 그룹을 사용해 한 번에 한 커밋씩 처리하고 진행 중인 배포를 취소하지 않는다. 웹과 서버의 마지막 성공 커밋을 각각 기록한다. 배포 실패나 대기 취소로 빠진 변경도 다음 배포에 포함한다. [GitHub 배포 동시 실행 관리](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/control-deployments)
 3. **서버 교체** — 서버를 교체하기 직전에 VPS에서 DB를 백업하고 R2 업로드 성공을 확인한다. 실패하면 기존 서비스를 유지하고 웹을 포함한 배포를 중단한다. 이전 JAR를 보관하고 새 JAR의 체크섬을 검증한 뒤 교체하고 systemd로 Spring을 재시작한다.
 4. **서버 확인** — 제한 시간 안에 서비스 기동, Flyway 적용 결과와 내부 DB 쿼리를 확인한다. 공개 주소로 세션 없이 `GET /api/session`을 호출해 `401`과 `SESSION_REQUIRED` 오류 코드를 확인한다. 이 요청은 HTTPS와 인증 처리 확인용이다. 실패하면 웹 배포를 중단하고 아래 복구 기준을 따른다.

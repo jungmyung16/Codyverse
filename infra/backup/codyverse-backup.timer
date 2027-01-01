@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Codyverse database backup at 03:00 KST
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Seoul
+Persistent=true
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
